@@ -1,0 +1,14 @@
+棋弈象棋 第三方组件与许可声明
+
+本 APK 内含 Pikafish（中国象棋引擎）及其 NNUE 权重，不是本项目编写的代码，版权归各自作者。
+本项目只做交叉编译与打包。
+
+  licenses/GPL-3.0-Pikafish.txt     Pikafish 的 GPL v3 全文
+  nnue/pikafish.nnue                Pikafish NNUE 权重
+
+  上游  https://github.com/official-pikafish/Pikafish
+  提交  d3adf358ce3dc6d68d9caf2cba338a455a4654d7
+  许可  GNU GPL v3（源码未改动，仅用 Android NDK 交叉编译）
+
+权重文件本身的再分发授权无法在本地确认（上游仅提供 GPL 文本，训练数据为 ODbL），
+因此本包与其内权重仅限本机自用，未经权利人答复不得对外分发。详见 docs/distribution.md。

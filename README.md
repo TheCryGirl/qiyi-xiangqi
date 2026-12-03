@@ -1,0 +1,50 @@
+# 棋弈象棋 (QiYi Xiangqi)
+
+离线 Android 中国象棋摆棋与复盘工具。内置 Pikafish 引擎（运行时可自备二进制与 NNUE 权重），支持中文棋谱、引擎分析、连续分析和棋盘翻转。
+
+## 功能
+
+- **中文棋谱**：单步输入「马三进四」「炮二平五」「马8进7」直接走子；粘贴整段棋谱（容忍 `1.` 回合号、换行、括号注释），可从标准开局重放或接在当前局面之后；支持前/后/中、兵卒同线多子写法，出错时指出第几手。
+- **棋谱记录**：每走一步自动记谱，可查看/清空；撤销退一手，摆子/擦除/清空会同步清空记录。
+- **引擎分析**：Pikafish 首选、已搜深度、分值；默认只算 1 条候选以加快一选，可在设置改回多候选。
+- **速度**：启动后后台预热引擎（加载 NNUE），空闲保活 10 分钟；连续复盘不必反复冷启动。
+- **界面**：自绘棋盘、翻转视角、摆棋素材、两步确认、撤销、自动保存局面；支持连续分析。
+
+## 版本
+
+当前源码对应 **1.1.0**（`versionCode 2`），包名 `com.qiyi.xiangqi`，minSdk 29 / targetSdk 35，仅 arm64-v8a。
+
+## 构建
+
+需要 JDK 17、Android SDK 35、Gradle 8.x：
+
+```bash
+./gradlew :app:assembleDebug
+```
+
+本仓库**不包含**以下第三方文件，构建出的 APK 在分析前需要自行补齐：
+
+- `app/src/main/jniLibs/arm64-v8a/libpikafish.so`（Pikafish 可执行文件，GPLv3）
+- `app/src/main/assets/nnue/pikafish.nnue`（NNUE 权重）
+
+`app/src/main/assets/engine-manifest.properties` 记录了这些文件的文件名、大小与 SHA-256，补齐后会按清单校验。没有引擎与权重时，摆棋、棋谱等功能仍可离线使用，分析会明确提示引擎不可用。
+
+## 测试
+
+纯 JVM 测试不依赖设备，覆盖棋盘模型、中文记谱、协议解析、引擎进程复用等：
+
+```powershell
+pwsh -NoProfile -File testtools/run-tests.ps1
+```
+
+`testtools` 里的一些脚本默认从相邻的离线 Android 环境取 JDK/Gradle；换机器时请按 `-GameToolsRoot` 或脚本内说明调整。
+
+## 第三方与许可
+
+- 应用源码：MIT，见 [LICENSE](LICENSE)。
+- Pikafish：GPLv3；NNUE 权重文件本身的再分发授权未确认，因此本仓库不附带任何二进制或权重，详见 [NOTICE.md](NOTICE.md)。
+- 本项目不是 Pikafish 官方项目，也不代表其作者。
+
+## 声明
+
+引擎分析结果来自真实引擎输出；本仓库未附带权重，也未在真机上做棋力测评，不承诺等级分或胜率。
