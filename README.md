@@ -14,6 +14,10 @@
 
 当前源码对应 **1.1.0**（`versionCode 2`），包名 `com.qiyi.xiangqi`，minSdk 29 / targetSdk 35，仅 arm64-v8a。
 
+## 下载
+
+Release `v1.1.0` 提供可直接安装的 APK。安装包内含 Pikafish（GPLv3）与 `pikafish.nnue` 权重；**该权重文件本身的再分发授权未确认**，下载/使用前请自行评估风险，详见 [NOTICE.md](NOTICE.md)。源码仓库本身不包含这些二进制与权重。
+
 ## 构建
 
 需要 JDK 17、Android SDK 35、Gradle 8.x：

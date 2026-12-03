@@ -14,7 +14,7 @@
 
 - 上游分发位置：https://github.com/official-pikafish/Networks/releases
 - 上游 Pikafish 仓库提供 GPLv3 许可文本，并说明训练数据以 ODbL 提供；**该权重文件本身的再分发授权无法在本地确认**。
-- 因此本仓库不包含 `pikafish.nnue`，也不对它的再分发作任何授权声明。自行获取和使用的风险由使用者承担。
+- 源码仓库不包含 `pikafish.nnue`；但本项目的 GitHub Release APK 附件包含该权重，供直接安装试用。下载或再分发该 APK 的风险由使用者自行评估，本项目不对该权重的再分发作任何授权声明。
 
 ## 应用自身
 
