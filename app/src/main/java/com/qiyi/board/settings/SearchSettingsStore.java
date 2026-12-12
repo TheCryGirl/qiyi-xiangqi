@@ -36,8 +36,39 @@ public final class SearchSettingsStore {
                 .getSharedPreferences(FILE, Context.MODE_PRIVATE);
     }
 
+    SearchSettingsStore(SharedPreferences prefs) {
+        this.prefs = prefs;
+    }
+
+    /** All fields sharing a game revision become visible with one apply(). */
+    public BoardWrite boardWrite(String kind) {
+        return new BoardWrite(prefs.edit().putString(KEY_BOARD, kind));
+    }
+
+    public static final class BoardWrite {
+        private final SharedPreferences.Editor editor;
+
+        private BoardWrite(SharedPreferences.Editor editor) { this.editor = editor; }
+
+        public void saveXiangqiFen(String fen) { editor.putString(KEY_FEN, fen); }
+        public void saveXiangqiPlayModeName(String mode) { editor.putString(KEY_XIANGQI_PLAY_MODE, mode); }
+        public void saveGomokuCells(String cells) { editor.putString(KEY_GOMOKU, cells); }
+        public void saveGomokuRuleName(String rule) { editor.putString(KEY_GOMOKU_RULE, rule); }
+        public void saveGomokuPlayModeName(String mode) { editor.putString(KEY_GOMOKU_PLAY_MODE, mode); }
+        public void saveXiangqiNotation(String notation) { editor.putString(KEY_NOTATION, notation); }
+        public void apply() { editor.apply(); }
+    }
+
+    private String readString(String key, String fallback) {
+        try {
+            return prefs.getString(key, fallback);
+        } catch (ClassCastException invalid) {
+            return fallback;
+        }
+    }
+
     public SearchSettings load() {
-        String modeName = prefs.getString(KEY_MODE, SearchSettings.DEFAULT_MODE.name());
+        String modeName = readString(KEY_MODE, SearchSettings.DEFAULT_MODE.name());
         SearchSettings.Mode mode;
         try {
             mode = SearchSettings.Mode.valueOf(modeName);
@@ -72,7 +103,7 @@ public final class SearchSettingsStore {
     // —— 界面状态：棋盘种类与两个棋盘的摆棋内容 ——
 
     public String boardKindName() {
-        return prefs.getString(KEY_BOARD, null);
+        return readString(KEY_BOARD, null);
     }
 
     public void saveBoardKind(String name) {
@@ -80,7 +111,7 @@ public final class SearchSettingsStore {
     }
 
     public String xiangqiFen() {
-        return prefs.getString(KEY_FEN, null);
+        return readString(KEY_FEN, null);
     }
 
     public void saveXiangqiFen(String fen) {
@@ -89,11 +120,7 @@ public final class SearchSettingsStore {
 
     /** 当前棋谱记录，每手一行；没有记录时返回空串。 */
     public String xiangqiNotation() {
-        try {
-            return prefs.getString(KEY_NOTATION, "");
-        } catch (ClassCastException e) {
-            return "";
-        }
+        return readString(KEY_NOTATION, "");
     }
 
     public void saveXiangqiNotation(String notation) {
@@ -101,7 +128,7 @@ public final class SearchSettingsStore {
     }
 
     public String gomokuCells() {
-        return prefs.getString(KEY_GOMOKU, null);
+        return readString(KEY_GOMOKU, null);
     }
 
     public void saveGomokuCells(String encoded) {
@@ -117,11 +144,7 @@ public final class SearchSettingsStore {
      *         （由调用方回落到默认规则 FREESTYLE）
      */
     public String gomokuRuleName() {
-        try {
-            return prefs.getString(KEY_GOMOKU_RULE, null);
-        } catch (ClassCastException e) {
-            return null;
-        }
+        return readString(KEY_GOMOKU_RULE, null);
     }
 
     /** 保存规则名；{@code null} 表示清除该项，下次读回即回落默认规则。 */
@@ -142,11 +165,7 @@ public final class SearchSettingsStore {
      *         （由调用方回落到默认模式 RULE_BASED）
      */
     public String xiangqiPlayModeName() {
-        try {
-            return prefs.getString(KEY_XIANGQI_PLAY_MODE, null);
-        } catch (ClassCastException e) {
-            return null;
-        }
+        return readString(KEY_XIANGQI_PLAY_MODE, null);
     }
 
     /** 保存象棋对局模式名。 */
@@ -165,11 +184,7 @@ public final class SearchSettingsStore {
      *         （由调用方回落到默认模式 RULE_BASED）
      */
     public String gomokuPlayModeName() {
-        try {
-            return prefs.getString(KEY_GOMOKU_PLAY_MODE, null);
-        } catch (ClassCastException e) {
-            return null;
-        }
+        return readString(KEY_GOMOKU_PLAY_MODE, null);
     }
 
     /** 保存五子棋对局模式名。 */
@@ -182,7 +197,12 @@ public final class SearchSettingsStore {
     }
 
     private int readInt(String key, int fallback, int min, int max) {
-        int value = prefs.getInt(key, fallback);
+        int value;
+        try {
+            value = prefs.getInt(key, fallback);
+        } catch (ClassCastException invalid) {
+            return fallback;
+        }
         if (value < min || value > max) {
             return fallback;
         }

@@ -51,4 +51,6 @@
     <color name="night_soft">#55362E</color>
     <color name="board_start">#F8E2BD</color>
     <color name="board_end">#EDC592</color>
+    <color name="day_muted">#765951</color>
+    <color name="night_muted">#E4C3B7</color>
 </resources>

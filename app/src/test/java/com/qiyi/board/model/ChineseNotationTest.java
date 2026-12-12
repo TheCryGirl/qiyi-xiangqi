@@ -862,12 +862,23 @@ public class ChineseNotationTest {
     @Test
     public void 主界面记录只用正式着法与换边事件() throws IOException {
         String source = mainActivitySource();
-        // 只断言「用了模型给的入口」，不锁死具体写法：界面仍可能在旁边加限制条件
-        assertTrue("走子写记录必须过「正式着法」闸门，自由摆棋越子不能进棋谱",
-                source.contains("ChineseNotation.toRecordedNotation("));
-        assertTrue("换边写记录要用模型给的规范 token",
-                source.contains("ChineseNotation.SIDE_SWAP"));
-        assertTrue("单步输入也要认换边事件", source.contains("ChineseNotation.isSideSwap("));
+        String capture = methodRegion(source, "private void captureXiangqiMoveCandidate(",
+                "private void clearTapCandidate()");
+        assertTrue("走子写记录必须过正式着法闸门", capture.contains("pendingNotation = ChineseNotation.toRecordedNotation("));
+        assertTrue("摆棋触控不能写入正式棋谱", capture.contains("if (isRuleBased())")
+                && capture.indexOf("if (isRuleBased())") < capture.indexOf("ChineseNotation.toRecordedNotation("));
+        String swap = methodRegion(source, "private void onSwapSide()", "private void refreshHints()");
+        assertTrue("换边必须写进棋谱，否则记录与盘面脱节", swap.contains("moveLog.add(ChineseNotation.SIDE_SWAP)"));
+        String dialog = methodRegion(source, "private void showNotationDialog()", "private void replayNotation(");
+        assertTrue("单步输入也要认换边事件", dialog.contains("ChineseNotation.isSideSwap(text)"));
+        assertTrue("单步换边必须限定在摆棋模式", dialog.contains("!allowBoardEditing()"));
+        String replay = methodRegion(source, "private void replayNotation(", "private void showNotationError(");
+        assertTrue("规则对局接续不能绕过换边限制", replay.contains("fromInitial || !isRuleBased()"));
+        assertTrue("单步输入应直接使用已验证的着法，不得重新消费触控状态",
+                dialog.contains("finishBoardChange(PvTrail.protocolMove(") && !dialog.contains("onBoardChanged("));
+        String restore = methodRegion(source, "private void restoreState()", "private GomokuRule ruleFromName(");
+        assertTrue("未验证的历史应明确告知撤销边界",
+                restore.contains("!RecordArchive.restoreHistory(") && restore.contains("R.string.partial_restore"));
 
         String consume = methodRegion(source, "private String consumeAppliedMove(",
                 "private Piece manualGomokuPiece(");
@@ -880,7 +891,8 @@ public class ChineseNotationTest {
 
     /** 读 MainActivity.java（沿 user.dir 向上找仓库根，与 UiContrastCheckTest 同一种做法）。 */
     private static String mainActivitySource() throws IOException {
-        File dir = new File(System.getProperty("user.dir", ".")).getAbsoluteFile();
+        File dir = new File(System.getProperty("qiyi.project.root",
+                System.getProperty("user.dir", "."))).getAbsoluteFile();
         for (int i = 0; i < 8 && dir != null; i++) {
             File source = new File(dir, "app/src/main/java/com/qiyi/board/MainActivity.java");
             if (source.isFile()) {

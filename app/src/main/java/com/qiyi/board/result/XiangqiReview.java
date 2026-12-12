@@ -14,15 +14,26 @@ public final class XiangqiReview {
     public final String move, depth, score, continuation, ranks;
 
     public static XiangqiReview of(XiangqiBoard board, SearchPick pick, PickText.State state) {
-        return new XiangqiReview(board, pick, state);
+        return new XiangqiReview(board, pick, state, true);
     }
 
-    private XiangqiReview(XiangqiBoard board, SearchPick pick, PickText.State state) {
+    /** Daily play only needs the current line, not the hidden alternatives. */
+    public static XiangqiReview summary(XiangqiBoard board, SearchPick pick, PickText.State state) {
+        return new XiangqiReview(board, pick, state, false);
+    }
+
+    private XiangqiReview(XiangqiBoard board, SearchPick pick, PickText.State state, boolean expanded) {
         String primary = PickText.primaryMove(pick, state);
         move = notation(board, primary);
         boolean matched = primary != null && primary.equals(pick.firstPvMove());
         depth = matched && pick.firstDepth() != EngineResult.UNKNOWN ? String.valueOf(pick.firstDepth()) : "—";
         score = matched ? scoreOf(pick.candidate(1)) : "—";
+        if (!expanded) {
+            String next = matched ? variation(board, pick.candidate(1).principalVariation()) : "";
+            continuation = next.isEmpty() ? "—" : next;
+            ranks = "";
+            return;
+        }
         String tail = "—";
         StringBuilder lines = new StringBuilder();
         int count = 0;

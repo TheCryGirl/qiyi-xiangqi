@@ -27,7 +27,9 @@ import com.qiyi.board.engine.EngineAssets;
 import com.qiyi.board.engine.EngineBridge;
 import com.qiyi.board.engine.EngineCallback;
 import com.qiyi.board.engine.EngineInstaller;
-import com.qiyi.board.engine.EngineRegistry;
+import com.qiyi.board.engine.UnavailableEngine;
+import com.qiyi.board.result.AnalysisFrames;
+import com.qiyi.board.view.TableChrome;
 import com.qiyi.board.engine.EngineResult;
 import com.qiyi.board.engine.SearchRequest;
 import com.qiyi.board.engine.PositionValidator;
@@ -36,6 +38,7 @@ import com.qiyi.board.model.Board;
 import com.qiyi.board.model.BoardArrow;
 import com.qiyi.board.model.BoardKind;
 import com.qiyi.board.model.ChineseNotation;
+import com.qiyi.board.model.RecordArchive;
 import com.qiyi.board.model.Fen;
 import com.qiyi.board.model.GomokuBoard;
 import com.qiyi.board.model.GomokuPlacement;
@@ -77,6 +80,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
     private final XiangqiBoard xiangqi = new XiangqiBoard();
     /** 本局中文棋谱记录（每步一条，如 炮二平五）。编辑局面后清空。 */
     private final List<String> moveLog = new ArrayList<>();
+    private boolean protectArchive;
     /** 点击时预生成的记谱，落子核对通过后才写入记录。 */
     private String pendingNotation;
     /** 撤销过程中不要清空整份棋谱记录（只退掉最后一步）。 */
@@ -92,7 +96,6 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
     private TextView engineText;
     private TextView resultTitle;
     private TextView resultText;
-    private View resultPanel;
     private TextView summaryText;
     private TextView nextText;
     private boolean dark;
@@ -140,6 +143,11 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
     /** 正在进行的搜索句柄。 */
     private com.qiyi.board.engine.StopToken runningSearch;
     private long requestToken;
+    private TableChrome tableChrome;
+    private AnalysisFrames analysisFrames;
+    private EngineBridge engine = new UnavailableEngine(SUPPORTED_KIND);
+    private boolean preparingEngine;
+    private String engineFailure;
 
     /** 引擎数据安装用的单线程池（复制权重不该占用主线程，也不该并发）。 */
     private final ExecutorService backgroundExecutor = Executors.newSingleThreadExecutor();
@@ -189,14 +197,24 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+        getWindow().setBackgroundDrawable(null);
 
         store = new SearchSettingsStore(this);
         settings = store.load();
 
         boardView = findViewById(R.id.board_view);
+        tableChrome = new TableChrome(this);
+        tableChrome.adapt(1.16f, () -> {
+            boardView.setReviewMode(tableChrome.expanded() && !tableChrome.wide());
+            resizeBoardFrame(tableChrome.expanded());
+        });
+        tableChrome.updateBudget(settings);
+        analysisFrames = new AnalysisFrames(boardView::postOnAnimation, () -> {
+            renderCandidates();
+            updateArrows();
+        });
         statusText = findViewById(R.id.text_status);
         engineText = findViewById(R.id.text_engine);
-        resultPanel = findViewById(R.id.panel_result);
         summaryText = findViewById(R.id.text_summary);
         nextText = findViewById(R.id.text_next);
         dark = getPreferences(MODE_PRIVATE).getBoolean("dark", false);
@@ -262,7 +280,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         setPaletteExpanded(!isRuleBased());
         invalidateAll();
 
-        // 引擎数据（权重/配置）与两个引擎的装配放到后台线程，绝不占用主线程解压大权重
+        // 引擎数据（权重/配置）与本棋种引擎的装配放到后台线程，绝不占用主线程解压大权重
         prepareEngines();
     }
 
@@ -302,10 +320,6 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
                 androidx.core.view.WindowCompat.getInsetsController(getWindow(), root);
         bars.setAppearanceLightStatusBars(!dark);
         bars.setAppearanceLightNavigationBars(!dark);
-        resultPanel.setBackground(rounded(getColor(dark ? R.color.night_card : R.color.day_card), 16));
-        TextView seal = findViewById(R.id.text_seal);
-        seal.setBackground(rounded(accent, 8));
-        seal.setTextColor(onAccent);
         ((Button) findViewById(R.id.btn_theme)).setText(dark ? R.string.day : R.string.night);
         ((android.widget.ImageButton) findViewById(R.id.btn_settings)).setColorFilter(ink);
         for (int id : new int[]{R.id.text_title, R.id.text_mode, R.id.btn_theme, R.id.btn_flip,
@@ -313,11 +327,10 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
                 R.id.text_next, R.id.text_result}) {
             TextView view = findViewById(id);
             view.setTextColor(ink);
-            view.setCompoundDrawableTintList(ColorStateList.valueOf(ink));
         }
         summaryText.setTextColor(accent);
         engineText.setTextColor(accent);
-        styleAction(findViewById(R.id.btn_toggle_result), soft, accent);
+        tableChrome.apply(dark, R.id.btn_notation, R.id.text_mode, R.id.text_next);
         applyPrimaryButtonState(runningSearch != null);
         updateFollowControls();
     }
@@ -349,45 +362,35 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
     }
 
     /**
-     * 把 assets 里的引擎数据复制到 filesDir，然后装配两个引擎。
+     * 核验并修复本应用的引擎数据，仅在当前界面仍有效时接管引擎。
      *
      * <p>失败时明确显示原因，不静默回退、也不假装引擎可用。
      * 注意：引擎二进制在 nativeLibraryDir（可执行），数据在 filesDir（只读数据），
      * <b>不会</b>从 filesDir 执行任何东西。
      */
     private void prepareEngines() {
+        if (preparingEngine || isDestroyed() || isFinishing()) return;
+        preparingEngine = true;
+        engineFailure = null;
         showEngineNotice("正在准备引擎数据……");
+        android.content.Context app = getApplicationContext();
         backgroundExecutor.execute(() -> {
-            EngineAssets assets = new EngineAssets(this);
-            if (assets.needsInstall()) {
-                String error = assets.install(new EngineAssets.ProgressListener() {
-                    @Override
-                    public void onProgress(String fileName, int index, int total) {
-                        runOnUiThread(() -> showEngineNotice(
-                                "正在复制引擎数据 " + index + "/" + total + "：" + fileName));
-                    }
-
-                    @Override
-                    public void onFinished(boolean ok, String message) {
-                        android.util.Log.i("MainActivity", "引擎数据: " + message);
-                    }
-                });
-                if (error != null) {
-                    runOnUiThread(() -> showEngineNotice("引擎数据准备失败：" + error));
-                    return;
-                }
-            }
-            EngineInstaller.Installed installed = EngineInstaller.installAll(this);
-            // 权重已就绪：立刻在后台预热 Pikafish（加载 NNUE），这样用户第一次点分析不必再等冷启动。
+            String error = new EngineAssets(app).install((name, index, total) -> runOnUiThread(() -> {
+                if (!isDestroyed() && !isFinishing()) showEngineNotice("正在更新引擎资源  " + index + "/" + total);
+            }));
+            if (Thread.currentThread().isInterrupted()) return;
+            EngineBridge ready = error == null ? EngineInstaller.create(app, SUPPORTED_KIND) : null;
             runOnUiThread(() -> {
                 if (isDestroyed() || isFinishing()) return;
-                prewarmEngine();
-                updateEngineText();
-                if (!installed.anyAvailable()) {
-                    // 桌面不常驻引擎小字：这里只记日志，不可用的说明在点「分析」时给出
-                    android.util.Log.i("MainActivity", "引擎不可用（摆棋功能不受影响）："
-                            + installed.pikafishStatus());
+                preparingEngine = false;
+                if (ready == null) {
+                    engineFailure = "引擎数据准备失败：" + error;
+                } else {
+                    engine = ready;
+                    engineFailure = ready.unavailableReason();
                 }
+                updateEngineText();
+                if (engineFailure == null) prewarmEngine();
             });
         });
     }
@@ -399,9 +402,10 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
      * 结果不进入界面；真正分析时直接复用同一个进程。失败只记日志，不影响后续手动分析。
      */
     private void prewarmEngine() {
-        if (!getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        if (preparingEngine || engineFailure != null
+                || !getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
                 || runningSearch != null || follow.active()) return;
-        EngineBridge bridge = EngineRegistry.of(SUPPORTED_KIND);
+        EngineBridge bridge = engine;
         if (!bridge.isAvailable()) {
             return;
         }
@@ -445,6 +449,10 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
                 restored = true;
                 xiangqi.clearHistory();
             } catch (Fen.FenFormatException e) {
+                protectArchive = true;
+                new AlertDialog.Builder(this).setTitle("棋盘存档异常")
+                        .setMessage("原局面和棋谱已保留，自动保存已暂停。可在设置中确认用当前局面替换。")
+                        .setPositiveButton("知道了", null).show();
                 xiangqi.setupInitialPosition();
                 xiangqi.clearHistory();
             }
@@ -458,6 +466,9 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
                 if (!line.trim().isEmpty()) {
                     moveLog.add(line.trim());
                 }
+            }
+            if (!moveLog.isEmpty() && !RecordArchive.restoreHistory(xiangqi, moveLog)) {
+                toast(getString(R.string.partial_restore));
             }
         }
         String cells = store.gomokuCells();
@@ -536,16 +547,18 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
     }
 
     private void persistBoard() {
-        store.saveBoardKind(currentKind.name());
+        if (protectArchive) return;
+        SearchSettingsStore.BoardWrite snapshot = store.boardWrite(currentKind.name());
         if (currentKind == BoardKind.XIANGQI) {
-            store.saveXiangqiFen(Fen.encode(xiangqi));
-            store.saveXiangqiPlayModeName(xiangqi.playMode().name());
-            store.saveXiangqiNotation(String.join("\n", moveLog));
+            snapshot.saveXiangqiFen(Fen.encode(xiangqi));
+            snapshot.saveXiangqiPlayModeName(xiangqi.playMode().name());
+            snapshot.saveXiangqiNotation(String.join("\n", moveLog));
         } else {
-            store.saveGomokuCells(encodeGomoku());
-            store.saveGomokuRuleName(gomoku.rule().name());
-            store.saveGomokuPlayModeName(gomoku.playMode().name());
+            snapshot.saveGomokuCells(encodeGomoku());
+            snapshot.saveGomokuRuleName(gomoku.rule().name());
+            snapshot.saveGomokuPlayModeName(gomoku.playMode().name());
         }
+        snapshot.apply();
     }
 
     /**
@@ -584,7 +597,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
             xiangqiInteraction.clearSelection();
             arrows.clear();
             xiangqi.setPlayMode(mode);
-            store.saveXiangqiPlayModeName(mode.name());
+            persistBoard();
             toast("象棋已切换模式：" + mode.label());
         } else {
             if (gomoku.playMode() == mode) {
@@ -965,8 +978,10 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         // 走子前生成记谱：落子后盘面已变，起点就没有棋子了。
         // 只有「行棋方的合法着法」才拿得到记谱 —— 自由摆棋里拖子越过己方棋子（如红车越兵）
         // 是编辑局面，不是可重演的着法，不能写进正式棋谱。
-        pendingNotation = ChineseNotation.toRecordedNotation(xiangqi, fromRow, fromCol,
-                toRow, toCol);
+        pendingNotation = null;
+        if (isRuleBased()) {
+            pendingNotation = ChineseNotation.toRecordedNotation(xiangqi, fromRow, fromCol, toRow, toCol);
+        }
     }
 
     /** 丢掉「这一击可能的一步棋」，避免撤销/换边之后再被当成一步着法。 */
@@ -1255,7 +1270,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         if (currentKind == BoardKind.XIANGQI && xiangqiInteraction.hints().inCheck()) {
             sb.append("，被将军");
         }
-        statusText.setText("●  " + sb);
+        statusText.setText(getString(R.string.side_status, sb));
         statusText.setTextColor(red ? accent : ink);
         ((TextView) findViewById(R.id.text_mode)).setText(isRuleBased() ? "规则对局" : "自由摆棋");
     }
@@ -1320,7 +1335,9 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
      * 引擎本身与许可资源不受影响。
      */
     private void updateEngineText() {
-        showEngineNotice(null);
+        if (preparingEngine) return;
+        if (engineFailure != null) showEngineNotice(engineFailure);
+        else showEngineNotice(null);
     }
 
     private void invalidateAll() {
@@ -1347,7 +1364,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         boolean continuous = manual && followRequested;
         followRequested = false;
         Board board = currentBoard();
-        EngineBridge bridge = EngineRegistry.of(currentKind);
+        EngineBridge bridge = engine;
 
         // 1) 局面自检：非法局面绝不送进原生引擎
         PositionValidator.Result valid = PositionValidator.validate(board);
@@ -1365,17 +1382,30 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
             return;
         }
         // 2) 引擎可用性：不可用就明确说清楚，不显示任何着法或分数
-        if (!bridge.isAvailable()) {
+        if (preparingEngine) {
+            if (manual) toast("引擎校验中，请稍后再试");
+            else showFollowStopped("引擎尚未就绪");
+            return;
+        }
+        if (engineFailure != null || !bridge.isAvailable()) {
+            String reason = engineFailure != null ? engineFailure : bridge.unavailableReason();
             if (manual) {
                 new AlertDialog.Builder(this)
                         .setTitle("引擎不可用")
-                        .setMessage(bridge.unavailableReason()
+                        .setMessage(reason
                                 + "\n\n因此不会显示着法、分数或胜率。摆棋功能不受影响。"
                                 + "\n\n当前搜索参数：" + settings.summary())
-                        .setPositiveButton("知道了", null)
+                        .setNegativeButton("关闭", null)
+                        .setPositiveButton("重新校验", (d, w) -> {
+                            stopRunningSearch();
+                            follow.abort();
+                            arrows.clear();
+                            shutdownEngine(SUPPORTED_KIND);
+                            prepareEngines();
+                        })
                         .show();
             } else {
-                showFollowStopped("引擎不可用：" + bridge.unavailableReason());
+                showFollowStopped("引擎不可用：" + reason);
             }
             return;
         }
@@ -1418,7 +1448,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
                         : settings.moveTimeMs() + 10_000L)
                 .build();
 
-        runningSearch = bridge.search(request, new EngineCallback() {
+        com.qiyi.board.engine.StopToken launched = bridge.search(request, new EngineCallback() {
             @Override
             public void onProgress(EngineResult result) {
                 if (result == null || isStale(result.requestToken(), token)) {
@@ -1433,8 +1463,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
                     follow.noteFirstPick(currentKind, pick.firstMove(), pick.firstDepth(),
                             pvOfFirstCandidate());
                     logFirstPickOnce();
-                    renderCandidates();
-                    updateArrows();
+                    analysisFrames.request();
                 });
             }
 
@@ -1447,6 +1476,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
                     if (isStale(token, requestToken)) {
                         return;
                     }
+                    analysisFrames.cancel();
                     requestToken++; // 终止后迟到的同轮进度也不能覆盖最终结果
                     runningSearch = null;
                     updateActionButtons(false);
@@ -1459,9 +1489,10 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
                         pick.reset();
                         resetSummary();
                         resultTitle.setText("分析结束（未得到结果）");
-                        resultText.setText("原因：" + errorMessage
-                                + "\n\n提示：请确认 APK 内已包含引擎二进制与权重，"
-                                + "且权重与引擎版本匹配。");
+                        String reason = TextUtils.isEmpty(errorMessage) ? "引擎未返回可用结果" : errorMessage;
+                        summaryText.setText("分析未完成，可重新尝试");
+                        nextText.setText(reason);
+                        resultText.setText(getString(R.string.search_error, reason));
                         updateStatus();
                         updateFollowControls();
                         return;
@@ -1489,6 +1520,8 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
                 });
             }
         });
+        if (isStale(token, requestToken)) return;
+        runningSearch = launched;
         renderCandidates();
         updateArrows();
         updateFollowControls();
@@ -1527,6 +1560,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
 
     /** 用户点「停止」：立即返回，实际回收在后台线程完成。 */
     private void onStopSearch() {
+        analysisFrames.cancel();
         com.qiyi.board.engine.StopToken token = runningSearch;
         // 停止就是结束这一轮连续分析：之后的落子不再自动续算
         follow.stop();
@@ -1582,15 +1616,18 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
                     ? PickText.shortMove(kind, next, rows, cols, labels) : notation)
                     + (runningSearch != null ? " ｜ 本轮分析中" : "");
         }
-        XiangqiReview review = XiangqiReview.of(xiangqi, pick, state);
+        boolean expanded = tableChrome.expanded();
+        XiangqiReview review = expanded ? XiangqiReview.of(xiangqi, pick, state)
+                : XiangqiReview.summary(xiangqi, pick, state);
         String phase = searchStopped ? " · 已停止（不完整）" : runningSearch != null ? " · 分析中" : "";
-        resultTitle.setText("Pikafish   深度 " + review.depth + phase);
+        resultTitle.setText(getString(R.string.depth_header, review.depth, phase));
         String label = state == PickText.State.FINISHED && pick.hasFinalMove() ? "最终" : "首选";
         String headline = label + "  " + review.move + "     " + review.score;
         if (pick.finalWasNoLegalMove()) headline = "无合法着法";
         else if (state == PickText.State.FINISHED && !pick.hasFinalMove()) headline = "无最终着法";
         summaryText.setText(followTitle == null ? headline : followTitle);
-        nextText.setText("行棋方视角   ·   后续变化  " + review.continuation);
+        if (!expanded) nextText.setText(getString(R.string.continuation, review.continuation));
+        if (!expanded) return;
         StringBuilder body = new StringBuilder();
         if (!review.ranks.isEmpty()) {
             if (pick.hasFinalMove() && !pick.finalMatchesPvFirst()) body.append("搜索过程候选（非最终评分）\n");
@@ -1699,8 +1736,15 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
     private void toggleResultPanel() {
         View scroll = findViewById(R.id.scroll_result);
         boolean visible = scroll.getVisibility() == View.VISIBLE;
-        boardView.setReviewMode(!visible);
+        boardView.setReviewMode(!visible && !tableChrome.wide());
         scroll.setVisibility(visible ? View.GONE : View.VISIBLE);
+        // Recompute from the current model, never from cached text from another round.
+        // A failure has no pick; keep its explanation when opening the panel.
+        if (!pick.isEmpty() || runningSearch != null || pick.finished() || searchStopped) {
+            analysisFrames.cancel();
+            renderCandidates();
+            updateArrows();
+        }
         nextText.setVisibility(visible ? View.VISIBLE : View.GONE);
         resizeBoardFrame(!visible);
         ((Button) findViewById(R.id.btn_toggle_result))
@@ -1708,6 +1752,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
     }
 
     private void resizeBoardFrame(boolean expanded) {
+        if (tableChrome.wide()) return;
         // 长 PV 不挤压棋盘；分屏或安全区变化后以实际可用视口为准。
         View viewport = findViewById(R.id.table_scroll);
         View frame = findViewById(R.id.board_frame);
@@ -1738,6 +1783,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
      * 在两种棋种下都要按搜索状态刷新，且搜索中必须保持可点（要能停止）。
      */
     private void updateActionButtons(boolean searching) {
+        tableChrome.searching(searching);
         boolean xiangqiKind = currentKind == BoardKind.XIANGQI;
         stopXiangqiButton.setEnabled(searching && xiangqiKind);
         stopGomokuButton.setEnabled(searching && !xiangqiKind);
@@ -1789,7 +1835,8 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         updateFollowControls();
         updateStatus();
         resultTitle.setText("连续分析已停止");
-        resultText.setText(reason + "\n\n点「分析」可以手动再算一轮。");
+        summaryText.setText(reason);
+        resultText.setText(getString(R.string.follow_error, reason));
         toast("连续分析已停止");
     }
 
@@ -1866,6 +1913,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
     }
 
     private void stopRunningSearch() {
+        analysisFrames.cancel();
         requestToken++;
         if (runningSearch != null) {
             runningSearch.stop();
@@ -1911,6 +1959,19 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         // 显式深木底：所有动态视图的文字色都按这个底色选，不依赖系统对话框是深是浅
         container.setBackgroundColor(getResources().getColor(R.color.panel_bg, getTheme()));
 
+        if (protectArchive) {
+            Button replace = settingsButton("用当前局面替换异常存档");
+            replace.setOnClickListener(v -> new AlertDialog.Builder(this)
+                    .setTitle("确认替换原局面和棋谱？")
+                    .setMessage("原来的异常记录将被覆盖，并恢复自动保存。")
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("替换", (d, w) -> {
+                        protectArchive = false;
+                        persistBoard();
+                        dismissDialog();
+                    }).show());
+            container.addView(replace, fullWidth());
+        }
         Button theme = settingsButton(dark ? "切换至日间" : "切换至夜间");
         theme.setOnClickListener(v -> {
             toggleTheme();
@@ -1954,8 +2015,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         });
         container.addView(notationBtn, fullWidth());
         TextView notationHint = new TextView(dialogContext);
-        notationHint.setText("可输入单步（如 马三进四）直接走子，摆棋时写（换边）换行棋方；"
-                + "也可粘贴整段棋谱，从标准开局还原或接在当前局面之后。黑先的棋谱开头写（换边）。");
+        notationHint.setText(R.string.notation_hint);
         notationHint.setTextColor(getResources().getColor(R.color.cream_text, getTheme()));
         notationHint.setTextSize(12f);
         container.addView(notationHint, fullWidth());
@@ -2051,12 +2111,13 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
                     .setHashMb(parseInt(hashInput, draft.hashMb()))
                     .setMultiPv(parseInt(multiPvInput, draft.multiPv()));
             // 已接入引擎时进一步收敛到引擎自报上限
-            EngineBridge bridge = EngineRegistry.of(currentKind);
+            EngineBridge bridge = engine;
             if (bridge.isAvailable()) {
                 draft.clampToEngineLimits(bridge.limits().maxThreads(),
                         bridge.limits().maxHashMb(), bridge.limits().maxDepth());
             }
             settings = draft;
+            tableChrome.updateBudget(settings);
             store.save(settings);
             // 重新保存搜索参数后，作废旧请求及旧预算下的显示快照。
             stopRunningSearch();
@@ -2121,7 +2182,13 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         box.setBackgroundColor(getResources().getColor(R.color.panel_bg, getTheme()));
 
         TextView record = new TextView(this);
-        record.setText("当前记录：" + recordText());
+        if (!moveLog.isEmpty() && !RecordArchive.matchesStandard(xiangqi, moveLog)) {
+            TextView origin = new TextView(this);
+            origin.setText(R.string.partial_record);
+            origin.setTextColor(getColor(R.color.warn_text));
+            box.addView(origin, fullWidth());
+        }
+        record.setText(recordText());
         record.setTextColor(cream);
         record.setTextSize(13f);
         record.setTextIsSelectable(true);
@@ -2197,7 +2264,9 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
     }
 
     private void replayNotation(String transcript, boolean fromInitial) {
-        ChineseNotation.Result result = ChineseNotation.replay(xiangqi, transcript, fromInitial);
+        // A complete game can describe a black-first opening; appending edits in play mode cannot.
+        ChineseNotation.Result result = ChineseNotation.replay(xiangqi, transcript, fromInitial,
+                fromInitial || !isRuleBased());
         if (result.appliedTokens.isEmpty()) {
             showNotationError(result.ok ? "没有可重放的着法" : result.message);
             return;
@@ -2207,7 +2276,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         dismissDialog();
         refreshAfterNotation();
         if (result.ok) {
-            toast("已重放 " + result.appliedCount + " 手");
+            toast("已重放 " + result.appliedCount + " 步（含换边）");
         } else {
             showNotationError(result.message);
         }
@@ -2376,7 +2445,8 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
 
     /** 引擎适配器有 {@link AbstractEngineBridge#shutdown()} 就调用，其余（如占位实现）忽略。 */
     private void shutdownEngine(BoardKind kind) {
-        Object bridge = EngineRegistry.of(kind);
+        if (kind != SUPPORTED_KIND) return;
+        EngineBridge bridge = engine;
         if (bridge instanceof AbstractEngineBridge) {
             ((AbstractEngineBridge) bridge).shutdown();
         }
