@@ -1,0 +1,7 @@
+棋弈象棋 引擎来源与构建记录
+pikafish.repo    https://github.com/official-pikafish/Pikafish
+pikafish.commit  d3adf358ce3dc6d68d9caf2cba338a455a4654d7
+pikafish.license GNU GPL v3
+pikafish.note    源码未改动；NDK r27d, API 29, arm64-v8a, ARCH=armv8 COMP=ndk
+file             assets/nnue/pikafish.nnue
+binary           lib/arm64-v8a/libpikafish.so
