@@ -19,7 +19,7 @@
 
 ## 试用包
 
-源码仓库不包含 APK、Pikafish 二进制和权重。现有 Release `v1.1.0` 对应 1.x，不是本分支；2.1.0 的本地试用包只在开发工作区单独交付，没有发布到 GitHub。**NNUE 权重的再分发授权未确认**，详见 [NOTICE.md](NOTICE.md)。
+源码树不包含 APK、Pikafish 二进制和权重。Release [`v2.1.0`](https://github.com/TheCryGirl/qiyi-xiangqi/releases/tag/v2.1.0) 附带本分支构建的调试签名 APK，内含 Pikafish 与 NNUE 权重，仅供本地试用，尚未在真机上验收。**NNUE 权重的再分发授权未确认**，详见 [NOTICE.md](NOTICE.md)。Release `v1.1.0` 对应 1.x。
 
 2.1.0 支持整谱以“（换边）”开头表示黑先，规则对局接续禁止换边。仅当标准重演和存档完全一致时恢复历史，无法核实的局部记录单独提示。
 
