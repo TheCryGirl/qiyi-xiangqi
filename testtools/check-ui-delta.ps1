@@ -142,7 +142,30 @@ Check 'C4-c changed side invalidates analysis' (($swapBody -match 'arrows\.clear
 $ns = 'http://schemas.android.com/apk/res/android'
 $bar = $layout.SelectNodes('//LinearLayout') | Where-Object { @($_.SelectNodes('Button') | Where-Object {$_.GetAttribute('id',$ns) -eq '@+id/btn_flip'}).Count -eq 1 }
 $ids = @($bar.SelectNodes('Button') | ForEach-Object { $_.GetAttribute('id',$ns) }) -join ','
-Check 'Classic toolbar order' ($ids -eq '@+id/btn_undo,@+id/btn_palette_toggle,@+id/btn_flip,@+id/btn_analyze') $ids
+Check 'Play toolbar order' ($ids -eq '@+id/btn_undo,@+id/btn_flip,@+id/btn_palette_toggle,@+id/btn_notation') $ids
+$footer = $layout.SelectNodes('//LinearLayout') | Where-Object { @($_.SelectNodes('Button') | Where-Object {$_.GetAttribute('id',$ns) -eq '@+id/btn_analyze'}).Count -eq 1 }
+$actions = @($footer.SelectNodes('Button') | ForEach-Object { $_.GetAttribute('id',$ns) }) -join ','
+Check 'Bottom actions' ($actions -eq '@+id/btn_follow,@+id/btn_analyze') $actions
+foreach ($id in 'btn_theme','btn_toggle_result','text_summary','scroll_result') {
+    $nodes = @($layout.SelectNodes('//*[@*]') | Where-Object {$_.GetAttribute('id',$ns) -eq "@+id/$id"})
+    Check "Unique control $id" ($nodes.Count -eq 1 -and $main.Contains("R.id.$id")) 'layout + wiring'
+}
+foreach ($mode in 'day','night') {
+    foreach ($pair in 'ink table','ink card','accent card','accent soft') {
+        $fg,$bg = $pair.Split(' ')
+        $ratio = Get-Contrast $colors["${mode}_$fg"] $colors["${mode}_$bg"]
+        Check "$mode contrast $pair" ($ratio -ge 4.5) ('{0:N2}' -f $ratio)
+    }
+}
+$details = Get-MethodBody $main 'private void toggleResultPanel()'
+Check 'Review shrinks same board' ($details.Contains('boardView.setReviewMode(') -and $details -notmatch 'startSearch|stopRunningSearch|setBoard\(') 'no session reset'
+Check 'Distinct follow and single search' ($main.Contains('continuous && isRuleBased()') -and $main.Contains('R.id.btn_follow')) 'only explicit follow'
+Check 'Daily default' ($layout.OuterXml -match 'id/scroll_result[^>]+visibility="gone"') 'collapsed on launch'
+Check 'Theme persists in place' ($main.Contains('putBoolean("dark"') -and !$main.Contains('recreate(')) 'same activity'
+$replay = Get-MethodBody $main 'private void replayNotation('
+Check 'Replay logs model prefix' ($replay.Contains('moveLog.addAll(result.appliedTokens)') -and !$main.Contains('notationTokens(')) 'no second tokenizer'
+Check 'Guard delayed warmup' ($main -match 'isResumed\(\)|Lifecycle.State.RESUMED|hasWindowFocus\(\)') 'no engine restart in background'
+Check 'Invalidate before stopping' ($main -match '(?s)private void onStopSearch\(\).*?requestToken\+\+;\s*token.stop\(\)' -and [regex]::Matches($main,'isStale\(token, requestToken\)').Count -ge 2) 'progress and finish'
 Check 'Flip only changes the view' ($main -match 'btn_flip\)\.setOnClickListener\(v -> boardView\.setFlipped\(!boardView\.isFlipped\(\)\)\);') 'no search or board mutation'
 $toggle = Get-MethodBody $main 'private void togglePalette()'
 Check 'Setup button enters free setup' ($toggle -match 'applyPlayMode\(PlayMode\.FREE_SETUP\)' -and $toggle -match 'applyPlayMode\(PlayMode\.RULE_BASED\)') 'one tap enters setup, the next returns to play'

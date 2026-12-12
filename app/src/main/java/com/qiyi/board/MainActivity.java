@@ -1,6 +1,9 @@
 package com.qiyi.board;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.text.TextUtils;
@@ -47,6 +50,7 @@ import com.qiyi.board.result.FollowText;
 import com.qiyi.board.result.PickText;
 import com.qiyi.board.result.PvTrail;
 import com.qiyi.board.result.SearchPick;
+import com.qiyi.board.result.XiangqiReview;
 import com.qiyi.board.settings.SearchSettings;
 import com.qiyi.board.settings.SearchSettingsStore;
 import com.qiyi.board.view.BoardFrame;
@@ -89,6 +93,11 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
     private TextView resultTitle;
     private TextView resultText;
     private View resultPanel;
+    private TextView summaryText;
+    private TextView nextText;
+    private boolean dark;
+    private int ink, accent, soft, onAccent;
+    private boolean followRequested;
     private Button analyzeXiangqiButton;
     private Button analyzeGomokuButton;
     private Button stopXiangqiButton;
@@ -152,7 +161,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
      */
     private final FollowSession follow = new FollowSession();
 
-    /** 结果区标题行里的「停止跟随」入口；只在跟随生效时显示。 */
+    /** 独立的连续分析入口，手动分析不自动跟随。 */
     private Button stopFollowButton;
 
     /** 「上轮预测」箭头的颜色：与一选的红、候选的灰都不同，一眼能分开。 */
@@ -188,6 +197,10 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         statusText = findViewById(R.id.text_status);
         engineText = findViewById(R.id.text_engine);
         resultPanel = findViewById(R.id.panel_result);
+        summaryText = findViewById(R.id.text_summary);
+        nextText = findViewById(R.id.text_next);
+        dark = getPreferences(MODE_PRIVATE).getBoolean("dark", false);
+        findViewById(R.id.btn_theme).setOnClickListener(v -> toggleTheme());
         resultTitle = findViewById(R.id.text_result_title);
         resultText = findViewById(R.id.text_result);
         palette = findViewById(R.id.palette);
@@ -220,8 +233,18 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         analyzeXiangqiButton.setOnClickListener(v -> onPrimaryAction());
         analyzeGomokuButton.setOnClickListener(v -> onAnalyze());
 
-        // 连续分析的「停止跟随」入口：跟随生效期间常驻结果区标题行（收起正文也看得见）
-        installStopFollowButton();
+        stopFollowButton = findViewById(R.id.btn_follow);
+        stopFollowButton.setOnClickListener(v -> {
+            if (follow.active()) {
+                onStopFollow();
+            } else if (!isRuleBased()) {
+                toast("请先退出摆棋，再开启连续分析");
+            } else {
+                followRequested = true;
+                startSearch(true);
+            }
+        });
+        applyTableTheme();
 
         kindGroup.setOnCheckedChangeListener((group, checkedId) -> {
             BoardKind kind = checkedId == R.id.radio_xiangqi ? BoardKind.XIANGQI : BoardKind.GOMOKU;
@@ -230,10 +253,62 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
 
         restoreState();
         applyKindUi();
+        setPaletteExpanded(!isRuleBased());
         invalidateAll();
 
         // 引擎数据（权重/配置）与两个引擎的装配放到后台线程，绝不占用主线程解压大权重
         prepareEngines();
+    }
+
+    private void toggleTheme() {
+        dark = !dark;
+        getPreferences(MODE_PRIVATE).edit().putBoolean("dark", dark).apply();
+        applyTableTheme();
+        updateStatus();
+    }
+
+    private GradientDrawable rounded(int fill, int radius) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(fill);
+        shape.setCornerRadius(dp(radius));
+        return shape;
+    }
+
+    private void styleAction(Button button, int fill, int text) {
+        button.setBackgroundTintList(null);
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x26000000), rounded(fill, 12), null));
+        button.setTextColor(text);
+    }
+
+    private void applyTableTheme() {
+        ink = getColor(dark ? R.color.night_ink : R.color.day_ink);
+        accent = getColor(dark ? R.color.night_accent : R.color.day_accent);
+        soft = getColor(dark ? R.color.night_soft : R.color.day_soft);
+        onAccent = getColor(dark ? R.color.night_table : R.color.day_card);
+        View root = findViewById(R.id.root_layout);
+        root.setBackgroundColor(getColor(dark ? R.color.night_table : R.color.day_table));
+        androidx.core.view.WindowInsetsControllerCompat bars =
+                androidx.core.view.WindowCompat.getInsetsController(getWindow(), root);
+        bars.setAppearanceLightStatusBars(!dark);
+        bars.setAppearanceLightNavigationBars(!dark);
+        resultPanel.setBackground(rounded(getColor(dark ? R.color.night_card : R.color.day_card), 16));
+        TextView seal = findViewById(R.id.text_seal);
+        seal.setBackground(rounded(accent, 8));
+        seal.setTextColor(onAccent);
+        ((Button) findViewById(R.id.btn_theme)).setText(dark ? R.string.day : R.string.night);
+        ((android.widget.ImageButton) findViewById(R.id.btn_settings)).setColorFilter(ink);
+        for (int id : new int[]{R.id.text_title, R.id.text_mode, R.id.btn_theme, R.id.btn_flip,
+                R.id.btn_undo, R.id.btn_palette_toggle, R.id.btn_notation, R.id.text_result_title,
+                R.id.text_next, R.id.text_result}) {
+            TextView view = findViewById(id);
+            view.setTextColor(ink);
+            view.setCompoundDrawableTintList(ColorStateList.valueOf(ink));
+        }
+        summaryText.setTextColor(accent);
+        engineText.setTextColor(accent);
+        styleAction(findViewById(R.id.btn_toggle_result), soft, accent);
+        applyPrimaryButtonState(runningSearch != null);
+        updateFollowControls();
     }
 
     // —— 引擎准备 ——
@@ -293,8 +368,9 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
             }
             EngineInstaller.Installed installed = EngineInstaller.installAll(this);
             // 权重已就绪：立刻在后台预热 Pikafish（加载 NNUE），这样用户第一次点分析不必再等冷启动。
-            prewarmEngine();
             runOnUiThread(() -> {
+                if (isDestroyed() || isFinishing()) return;
+                prewarmEngine();
                 updateEngineText();
                 if (!installed.anyAvailable()) {
                     // 桌面不常驻引擎小字：这里只记日志，不可用的说明在点「分析」时给出
@@ -312,12 +388,17 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
      * 结果不进入界面；真正分析时直接复用同一个进程。失败只记日志，不影响后续手动分析。
      */
     private void prewarmEngine() {
+        if (!getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+                || runningSearch != null || follow.active()) return;
         EngineBridge bridge = EngineRegistry.of(SUPPORTED_KIND);
         if (!bridge.isAvailable()) {
             return;
         }
         try {
-            SearchRequest request = SearchRequest.builder(xiangqi, Fen.encode(new XiangqiBoard()), -1L)
+            // 自由摆棋的存档可能不满足引擎约束；预热只使用标准开局。
+            XiangqiBoard initial = new XiangqiBoard();
+            initial.setupInitialPosition();
+            SearchRequest request = SearchRequest.builder(initial, Fen.encode(initial), -1L)
                     .byDepth(false)
                     .moveTimeMillis(1)
                     .threads(settings.threads())
@@ -346,9 +427,11 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
     private void restoreState() {
         currentKind = SUPPORTED_KIND;
         String fen = store.xiangqiFen();
+        boolean restored = false;
         if (!TextUtils.isEmpty(fen)) {
             try {
                 Fen.decodeInto(fen, xiangqi);
+                restored = true;
                 xiangqi.clearHistory();
             } catch (Fen.FenFormatException e) {
                 xiangqi.setupInitialPosition();
@@ -359,7 +442,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
             xiangqi.clearHistory();
         }
         String saved = store.xiangqiNotation();
-        if (saved != null && !saved.isEmpty()) {
+        if (restored && saved != null && !saved.isEmpty()) {
             for (String line : saved.split("\n")) {
                 if (!line.trim().isEmpty()) {
                     moveLog.add(line.trim());
@@ -1103,7 +1186,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
     private boolean allowBoardEditing() {
         PlayMode mode = currentKind == BoardKind.XIANGQI ? xiangqi.playMode() : gomoku.playMode();
         if (mode == PlayMode.FREE_SETUP) return true;
-        toast("现在是对局。要摆子，点下面的「摆子」。");
+        toast("现在是对局。要摆棋，点下面的「摆棋」。");
         return false;
     }
 
@@ -1154,7 +1237,9 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         if (currentKind == BoardKind.XIANGQI && xiangqiInteraction.hints().inCheck()) {
             sb.append("，被将军");
         }
-        statusText.setText(sb.toString());
+        statusText.setText("●  " + sb);
+        statusText.setTextColor(red ? accent : ink);
+        ((TextView) findViewById(R.id.text_mode)).setText(isRuleBased() ? "规则对局" : "自由摆棋");
     }
 
     /** 当前工具模式短语，必须与真实状态一致。 */
@@ -1241,6 +1326,8 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
      *               跟随状态，因此「没点分析」绝不会被自动算下去。
      */
     private void startSearch(boolean manual) {
+        boolean continuous = manual && followRequested;
+        followRequested = false;
         Board board = currentBoard();
         EngineBridge bridge = EngineRegistry.of(currentKind);
 
@@ -1278,7 +1365,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         // 3) 记录本轮根局面：同一局面重搜时保留上一轮的一选与已完成深度
         String position = positionTextFor(board);
         if (manual) {
-            follow.startManual(position, isRuleBased());
+            follow.startManual(position, continuous && isRuleBased());
         } else {
             follow.beginAutoRound(position);
         }
@@ -1292,7 +1379,6 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         searchStopped = false;
         roundStartElapsedMs = SystemClock.elapsedRealtime();
         firstPickLogged = false;
-        showResultPanel(true);
         // 预测（上轮预测）与上一轮历史在下面 renderCandidates 里立刻补回来，不留在「分析中…」
         resultText.setText("");
         updateActionButtons(true);
@@ -1343,6 +1429,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
                     if (isStale(token, requestToken)) {
                         return;
                     }
+                    requestToken++; // 终止后迟到的同轮进度也不能覆盖最终结果
                     runningSearch = null;
                     updateActionButtons(false);
                     if (failed) {
@@ -1351,7 +1438,8 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
                         // 这一轮的 PV 也一个 token 都不留：结束跟随，下次不能拿它当续着依据。
                         follow.abort();
                         arrows.clear();
-                        showResultPanel(true);
+                        pick.reset();
+                        resetSummary();
                         resultTitle.setText("分析结束（未得到结果）");
                         resultText.setText("原因：" + errorMessage
                                 + "\n\n提示：请确认 APK 内已包含引擎二进制与权重，"
@@ -1454,14 +1542,13 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         boolean followInfo = follow.active() || follow.prediction() != null
                 || follow.previousFirstMove() != null;
         if (pick.isEmpty() && state == PickText.State.PROGRESS && !followInfo) {
-            // 搜索还没给任何东西：不留一块空区域占着屏幕
+            // 空盘也保留摘要和展开入口。
             resultText.setText("（尚无结果）");
-            showResultPanel(false);
+            resetSummary();
             return;
         }
         // 停止/结束即使一条结果都没有也要显示：「已停止（还没有首选）」「无最终着法」
         // 这类说明只有在这里才看得到，藏起面板等于什么也没说。
-        showResultPanel(true);
         BoardKind kind = currentKind;
         int rows = currentBoard().rows();
         int cols = currentBoard().cols();
@@ -1477,11 +1564,21 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
                     ? PickText.shortMove(kind, next, rows, cols, labels) : notation)
                     + (runningSearch != null ? " ｜ 本轮分析中" : "");
         }
-        resultTitle.setText(followTitle != null
-                ? followTitle
-                : PickText.title(pick, kind, rows, cols, state, labels));
-        StringBuilder body = new StringBuilder(
-                pick.isEmpty() ? "" : PickText.panel(pick, kind, rows, cols, state, labels));
+        XiangqiReview review = XiangqiReview.of(xiangqi, pick, state);
+        String phase = searchStopped ? " · 已停止（不完整）" : runningSearch != null ? " · 分析中" : "";
+        resultTitle.setText("Pikafish   深度 " + review.depth + phase);
+        String label = state == PickText.State.FINISHED && pick.hasFinalMove() ? "最终" : "首选";
+        String headline = label + "  " + review.move + "     " + review.score;
+        if (pick.finalWasNoLegalMove()) headline = "无合法着法";
+        else if (state == PickText.State.FINISHED && !pick.hasFinalMove()) headline = "无最终着法";
+        summaryText.setText(followTitle == null ? headline : followTitle);
+        nextText.setText("行棋方视角   ·   后续变化  " + review.continuation);
+        StringBuilder body = new StringBuilder();
+        if (!review.ranks.isEmpty()) {
+            if (pick.hasFinalMove() && !pick.finalMatchesPvFirst()) body.append("搜索过程候选（非最终评分）\n");
+            body.append(review.ranks).append("\n\n");
+        }
+        if (!pick.isEmpty()) body.append(PickText.panel(pick, kind, rows, cols, state, labels));
         String notes = FollowText.notes(follow, kind, rows, cols, labels);
         if (!notes.isEmpty()) {
             if (body.length() > 0) {
@@ -1491,7 +1588,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         }
         if (body.length() == 0) {
             // 既没有结果也没有连续分析说明：把正在用的参数写在正文里（原来写在标题上）
-            body.append("分析中…（").append(settings.summary()).append('）');
+            body.append(searchStopped ? "已停止（尚无结果）" : "分析中…（" + settings.summary() + "）");
         }
         resultText.setText(body.toString());
     }
@@ -1569,8 +1666,10 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
                 FollowText.PREDICTION_LABEL, COLOR_PREDICTION));
     }
 
-    private void showResultPanel(boolean show) {
-        resultPanel.setVisibility(show ? View.VISIBLE : View.GONE);
+    private void resetSummary() {
+        resultTitle.setText(runningSearch == null ? "Pikafish   深度 —" : "Pikafish   分析中…");
+        summaryText.setText("首选  —     分值  —");
+        nextText.setText("行棋方视角   ·   后续变化  —");
     }
 
     /**
@@ -1582,7 +1681,10 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
     private void toggleResultPanel() {
         View scroll = findViewById(R.id.scroll_result);
         boolean visible = scroll.getVisibility() == View.VISIBLE;
+        boardView.setReviewMode(!visible);
         scroll.setVisibility(visible ? View.GONE : View.VISIBLE);
+        nextText.setVisibility(visible ? View.VISIBLE : View.GONE);
+        scroll.scrollTo(0, 0);
         ((Button) findViewById(R.id.btn_toggle_result))
                 .setText(visible ? R.string.expand : R.string.collapse);
     }
@@ -1613,46 +1715,11 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         updateFollowControls();
     }
 
-    /**
-     * 在结果区标题行装一个「停止跟随」按钮。
-     *
-     * <p>它必须和「分析 / 停止」分开：主按钮在跟随结束后仍要能再手动分析一轮，
-     * 所以更需要一个明确的「结束连续分析」入口 —— 已经出了最终结果时它同样可见可点。
-     */
-    private void installStopFollowButton() {
-        View toggle = findViewById(R.id.btn_toggle_result);
-        if (!(toggle.getParent() instanceof LinearLayout)) {
-            return;
-        }
-        LinearLayout header = (LinearLayout) toggle.getParent();
-        stopFollowButton = new Button(this);
-        stopFollowButton.setText("停止跟随");
-        stopFollowButton.setContentDescription("停止连续分析");
-        // 与停止按钮同一套红底白字：它确实会中断正在跑的那一轮
-        stopFollowButton.setBackgroundTintList(null);
-        stopFollowButton.setBackgroundResource(R.drawable.bg_button_stop);
-        stopFollowButton.setTextColor(getResources().getColor(R.color.btn_stop_text, getTheme()));
-        stopFollowButton.setTextSize(12f);
-        stopFollowButton.setMinWidth(0);
-        stopFollowButton.setMinHeight(dp(36));
-        stopFollowButton.setPadding(dp(10), 0, dp(10), 0);
-        stopFollowButton.setVisibility(View.GONE);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.setMargins(dp(2), dp(2), dp(4), dp(2));
-        header.addView(stopFollowButton, 1, params);
-        stopFollowButton.setOnClickListener(v -> onStopFollow());
-    }
-
-    /** 跟随生效时「停止跟随」常驻，面板也一并显示（它是停止入口的容器）。 */
     private void updateFollowControls() {
-        if (stopFollowButton != null) {
-            stopFollowButton.setVisibility(follow.active() ? View.VISIBLE : View.GONE);
-            stopFollowButton.setEnabled(follow.active());
-        }
-        if (follow.active()) {
-            showResultPanel(true);
-        }
+        boolean active = follow.active();
+        stopFollowButton.setText(active ? "停止跟随" : getString(R.string.follow));
+        stopFollowButton.setSelected(active);
+        styleAction(stopFollowButton, active ? accent : soft, active ? onAccent : accent);
     }
 
     /**
@@ -1689,7 +1756,6 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         updateArrows();
         updateFollowControls();
         updateStatus();
-        showResultPanel(true);
         resultTitle.setText("连续分析已停止");
         resultText.setText(reason + "\n\n点「分析」可以手动再算一轮。");
         toast("连续分析已停止");
@@ -1705,14 +1771,11 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
             return;
         }
         analyzeXiangqiButton.setText(searching ? R.string.action_stop : R.string.action_analyze);
-        analyzeXiangqiButton.setBackgroundResource(searching
-                ? R.drawable.bg_button_stop : R.drawable.bg_button_primary);
         if (searching) {
-            analyzeXiangqiButton.setTextColor(
-                    getResources().getColor(R.color.btn_stop_text, getTheme()));
+            analyzeXiangqiButton.setBackgroundResource(R.drawable.bg_button_stop);
+            analyzeXiangqiButton.setTextColor(getColor(R.color.btn_stop_text));
         } else {
-            analyzeXiangqiButton.setTextColor(getResources().getColorStateList(
-                    R.color.btn_text_on_dark_selector, getTheme()));
+            styleAction(analyzeXiangqiButton, accent, onAccent);
         }
         analyzeXiangqiButton.setEnabled(true);
     }
@@ -1781,9 +1844,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         resultText.setText("");
         // 隐式停止（局面已变化）也要复位按钮与标题，否则界面停留在「分析中…」
         updateActionButtons(false);
-        resultTitle.setText("已作废（局面已变化）");
-        // 没有候选可展示时不留空区域占屏：棋盘与工具行优先可见
-        showResultPanel(false);
+        resetSummary();
     }
 
     /**
@@ -1818,9 +1879,14 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         // 显式深木底：所有动态视图的文字色都按这个底色选，不依赖系统对话框是深是浅
         container.setBackgroundColor(getResources().getColor(R.color.panel_bg, getTheme()));
 
-        // 单棋种应用：不显示五子棋规则入口。
+        Button theme = settingsButton(dark ? "切换至日间" : "切换至夜间");
+        theme.setOnClickListener(v -> {
+            toggleTheme();
+            theme.setText(dark ? "切换至日间" : "切换至夜间");
+        });
+        container.addView(theme, fullWidth());
 
-        // 摆棋由底栏「摆子」直接进入。
+        // 摆棋由工具栏直接进入。
 
         // —— 局面 ——
         container.addView(sectionLabel("局面"));
@@ -2042,7 +2108,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
                 showNotationError(result.message);
                 return;
             }
-            moveLog.add(text);
+            moveLog.addAll(result.appliedTokens);
             dismissDialog();
             clearTapCandidate();
             clearBoardSelection();
@@ -2089,18 +2155,12 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
 
     private void replayNotation(String transcript, boolean fromInitial) {
         ChineseNotation.Result result = ChineseNotation.replay(xiangqi, transcript, fromInitial);
-        if (!result.ok && result.appliedCount == 0) {
-            // 一手都没走成：原局、原记录都保持不动
-            showNotationError(result.message);
+        if (result.appliedTokens.isEmpty()) {
+            showNotationError(result.ok ? "没有可重放的着法" : result.message);
             return;
         }
-        if (fromInitial && result.appliedCount > 0) {
-            moveLog.clear();
-        }
-        List<String> tokens = notationTokens(transcript);
-        for (int i = 0; i < result.appliedCount && i < tokens.size(); i++) {
-            moveLog.add(tokens.get(i));
-        }
+        if (fromInitial) moveLog.clear();
+        moveLog.addAll(result.appliedTokens);
         dismissDialog();
         refreshAfterNotation();
         if (result.ok) {
@@ -2108,23 +2168,6 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         } else {
             showNotationError(result.message);
         }
-    }
-
-    /** 与 ChineseNotation 同一套切分：去掉回合号和括号注释，只留真正的着法。 */
-    private List<String> notationTokens(String transcript) {
-        List<String> tokens = new ArrayList<>();
-        if (transcript == null) {
-            return tokens;
-        }
-        String stripped = transcript.replaceAll("[（(][^）)]*[）)]", " ")
-                .replaceAll("[【][^】]*[】]", " ");
-        for (String part : stripped.split("[\\s,，、；;]+")) {
-            String token = part.trim().replaceAll("^[0-9０-９]+[.．、]", "");
-            if (!token.isEmpty()) {
-                tokens.add(token);
-            }
-        }
-        return tokens;
     }
 
     private void showNotationError(String message) {

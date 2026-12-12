@@ -2,6 +2,7 @@ package com.qiyi.board.model;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Collections;
 
 /**
  * 中国象棋中文记谱（四字谱）的解析、走子与生成。
@@ -93,26 +94,28 @@ public final class ChineseNotation {
         public final String message;
         public final Move move;
         public final int appliedCount;
+        public final List<String> appliedTokens;
         public final int failedIndex;
         public final String failedToken;
 
-        private Result(boolean ok, String message, Move move, int appliedCount,
+        private Result(boolean ok, String message, Move move, List<String> appliedTokens,
                        int failedIndex, String failedToken) {
             this.ok = ok;
             this.message = message;
             this.move = move;
-            this.appliedCount = appliedCount;
+            this.appliedTokens = Collections.unmodifiableList(new ArrayList<>(appliedTokens));
+            this.appliedCount = appliedTokens.size();
             this.failedIndex = failedIndex;
             this.failedToken = failedToken;
         }
 
-        private static Result applied(Move move, int appliedCount) {
-            return new Result(true, null, move, appliedCount, 0, null);
+        private static Result applied(Move move, List<String> tokens) {
+            return new Result(true, null, move, tokens, 0, null);
         }
 
-        private static Result failed(String message, Move move, int appliedCount,
+        private static Result failed(String message, Move move,
                                      int failedIndex, String failedToken) {
-            return new Result(false, message, move, appliedCount, failedIndex, failedToken);
+            return new Result(false, message, move, Collections.emptyList(), failedIndex, failedToken);
         }
     }
 
@@ -151,21 +154,21 @@ public final class ChineseNotation {
      */
     public static Result apply(XiangqiBoard board, String text) {
         if (board == null) {
-            return Result.failed("棋盘为空，无法走子", null, 0, 1, text);
+            return Result.failed("棋盘为空，无法走子", null, 1, text);
         }
         Piece.Kind side = board.sideToMove();
         if (side != Piece.Kind.RED && side != Piece.Kind.BLACK) {
-            return Result.failed("没有设定轮到哪一方走棋", null, 0, 1, text);
+            return Result.failed("没有设定轮到哪一方走棋", null, 1, text);
         }
         Attempt attempt = attempt(board, text);
         if (attempt.move == null) {
-            return Result.failed("无法解析记谱：" + attempt.reason, null, 0, 1, text);
+            return Result.failed("无法解析记谱：" + attempt.reason, null, 1, text);
         }
         Move move = attempt.move;
         if (!XiangqiRules.isValidMove(board, move.fromRow, move.fromCol,
                 move.toRow, move.toCol)) {
             return Result.failed("不符合象棋规则：" + describeMove(board, move),
-                    move, 0, 1, text);
+                    move, 1, text);
         }
         Piece moving = board.get(move.fromRow, move.fromCol);
         board.set(move.fromRow, move.fromCol, null);
@@ -173,7 +176,7 @@ public final class ChineseNotation {
         board.setSideToMove(opposite(side));
         // 3 条底层记录（源点、目标点、行棋方）合并为一次撤销
         board.mergeLastChanges(3);
-        return Result.applied(move, 1);
+        return Result.applied(move, Collections.singletonList(normalize(text)));
     }
 
     /**
@@ -191,18 +194,18 @@ public final class ChineseNotation {
     public static Result replay(XiangqiBoard board, String transcript,
                                 boolean fromInitialPosition) {
         if (board == null) {
-            return Result.failed("棋盘为空，无法重放棋谱", null, 0, 0, null);
+            return Result.failed("棋盘为空，无法重放棋谱", null, 0, null);
         }
         List<String> tokens = tokenize(transcript);
         if (tokens.isEmpty()) {
-            return Result.applied(null, 0);
+            return Result.applied(null, tokens);
         }
         // 先在副本上试第一手：失败就绝不碰原盘
         XiangqiBoard probe = copyOf(board, fromInitialPosition);
         Result first = apply(probe, tokens.get(0));
         if (!first.ok) {
             return Result.failed("第 1 手「" + tokens.get(0) + "」失败：" + first.message,
-                    first.move, 0, 1, tokens.get(0));
+                    first.move, 1, tokens.get(0));
         }
         if (fromInitialPosition) {
             board.setupInitialPosition();
@@ -213,12 +216,12 @@ public final class ChineseNotation {
             Result one = apply(board, token);
             if (!one.ok) {
                 int index = applied + 1;
-                return Result.failed("第 " + index + " 手「" + token + "」失败：" + one.message,
-                        one.move, applied, index, token);
+                return new Result(false, "第 " + index + " 手「" + token + "」失败：" + one.message,
+                        one.move, tokens.subList(0, applied), index, token);
             }
             applied++;
         }
-        return Result.applied(null, applied);
+        return Result.applied(null, tokens);
     }
 
     /** 复制当前棋子与行棋方，供重放预演；不带撤销历史。 */

@@ -56,4 +56,12 @@
         <item name="android:paddingTop">14dp</item>
         <item name="android:paddingBottom">4dp</item>
     </style>
+    <style name="QiYiButton.Tool">
+        <item name="android:background">?attr/selectableItemBackground</item>
+        <item name="android:padding">3dp</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:layout_margin">0dp</item>
+        <item name="android:drawablePadding">2dp</item>
+    </style>
 </resources>

@@ -175,6 +175,7 @@ public final class PickText {
      */
     public static List<ArrowMove> arrows(SearchPick pick, State state,
                                          BoardKind kind, int rows, int cols) {
+        if (state == State.FINISHED && pick.finalWasNoLegalMove()) return Collections.emptyList();
         List<ArrowMove> out = new ArrayList<>();
         String primary = primaryMove(pick, state);
         int[] primarySeg = primary == null ? null : parse(kind, primary, rows, cols);

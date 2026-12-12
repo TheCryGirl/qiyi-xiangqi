@@ -37,4 +37,18 @@
     <color name="text_primary">#F2E6D0</color>
     <!-- 设置对话框面板底色：显式深木，所有动态视图文字色按它选 -->
     <color name="panel_bg">#4A3423</color>
+
+    <!-- 棋桌主题独立于系统夜间模式；棋盘始终为浅木色。 -->
+    <color name="day_table">#FFF7EF</color>
+    <color name="day_card">#FFFFFF</color>
+    <color name="day_ink">#2F2522</color>
+    <color name="day_accent">#A43624</color>
+    <color name="day_soft">#F9E5DE</color>
+    <color name="night_table">#281F1D</color>
+    <color name="night_card">#3A2C28</color>
+    <color name="night_ink">#FFF4ED</color>
+    <color name="night_accent">#FFAF92</color>
+    <color name="night_soft">#55362E</color>
+    <color name="board_start">#F8E2BD</color>
+    <color name="board_end">#EDC592</color>
 </resources>

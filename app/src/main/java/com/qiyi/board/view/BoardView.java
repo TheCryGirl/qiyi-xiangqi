@@ -38,13 +38,13 @@ public final class BoardView extends View implements BoardGeometry {
     }
 
     /** 暖木色棋盘面（传统棋桌），与深木框形成层次，不用纹理。 */
-    private static final int COLOR_BOARD_BG = 0xFFF3E2C4;
+    private static final int COLOR_BOARD_BG = 0xFFFFE6BC;
     private static final int COLOR_LINE = 0xFF5A4632;
     private static final int COLOR_COORD = 0xFF6B5B45;
     private static final int COLOR_BLACK_PIECE = 0xFF222222;
     private static final int COLOR_WHITE_PIECE = 0xFFFAFAFA;
     private static final int COLOR_PIECE_RING = 0xFF3C3C3C;
-    private static final int COLOR_RED_PIECE = 0xFFC62828;
+    private static final int COLOR_RED_PIECE = 0xFFA33320;
     private static final int COLOR_ARROW = 0xFF1565C0;
     /** 选中/预选高亮：与木色棋盘面对比明显，且不改变系统主题。 */
     private static final int COLOR_HIGHLIGHT = 0xFFB03A0F;
@@ -81,6 +81,12 @@ public final class BoardView extends View implements BoardGeometry {
 
     /** 180° 视角（黑方在下）。只影响映射，不影响棋盘数据。 */
     private boolean flipped;
+    private boolean reviewMode;
+
+    public void setReviewMode(boolean review) {
+        reviewMode = review;
+        requestLayout();
+    }
 
     public BoardView(Context context) {
         this(context, null);
@@ -106,7 +112,7 @@ public final class BoardView extends View implements BoardGeometry {
 
         hintPaint.setStyle(Paint.Style.STROKE);
 
-        setBackgroundColor(COLOR_BOARD_BG);
+
     }
 
     /** 设置「第一击选中」的点；{@code has} 为 false 时清除。 */
@@ -224,11 +230,13 @@ public final class BoardView extends View implements BoardGeometry {
         int height = MeasureSpec.getSize(heightMeasureSpec);
         int modeW = MeasureSpec.getMode(widthMeasureSpec);
         int modeH = MeasureSpec.getMode(heightMeasureSpec);
-        int desiredW = getSuggestedMinimumWidth();
-        int desiredH = getSuggestedMinimumHeight();
-        int w = modeW == MeasureSpec.UNSPECIFIED ? desiredW : width;
-        int h = modeH == MeasureSpec.UNSPECIFIED ? desiredH : height;
-        setMeasuredDimension(Math.max(w, desiredW), Math.max(h, desiredH));
+        if (modeW == MeasureSpec.UNSPECIFIED) width = getSuggestedMinimumWidth();
+        if (modeH == MeasureSpec.UNSPECIFIED) height = Math.round(width * 1.16f);
+        // wrap_content 的 FrameLayout 提供上限；木面与棋线一起等比缩放。
+        int widthLimit = reviewMode ? Math.round(width * 0.84f) : width;
+        int w = Math.min(widthLimit, Math.round(height / 1.16f));
+        setMeasuredDimension(modeW == MeasureSpec.EXACTLY ? width : w,
+                modeH == MeasureSpec.EXACTLY ? height : Math.min(height, Math.round(w * 1.16f)));
     }
 
     @Override
@@ -378,6 +386,16 @@ public final class BoardView extends View implements BoardGeometry {
     private void drawCoordinates(Canvas canvas) {
         BoardFrame f = frame();
         boolean isGomoku = board.kind() == BoardKind.GOMOKU;
+        if (!isGomoku) {
+            coordPaint.setTextSize(f.cellSize() * 0.25f);
+            for (int c = 0; c < board.cols(); c++) {
+                String red = String.valueOf("九八七六五四三二一".charAt(c));
+                String black = String.valueOf(c + 1);
+                canvas.drawText(flipped ? red : black, f.centerX(c), f.top() - f.cellSize() * 0.5f, coordPaint);
+                canvas.drawText(flipped ? black : red, f.centerX(c), f.columnLabelBaselineY() - 2f, coordPaint);
+            }
+            return;
+        }
         // 列标：贴在物理下边（锚点与视角无关，翻转后不会跑到棋盘顶上）
         float y = f.columnLabelBaselineY();
         for (int c = 0; c < board.cols(); c++) {
@@ -419,18 +437,16 @@ public final class BoardView extends View implements BoardGeometry {
                     canvas.drawCircle(cx, cy, radius, ring);
                     continue;
                 }
-                // 象棋：圆盘 + 内圈 + 文字，红黑配色
-                piecePaint.setColor(p.kind() == Piece.Kind.BLACK
-                        ? COLOR_BLACK_PIECE : COLOR_RED_PIECE);
+                int ink = p.kind() == Piece.Kind.BLACK ? COLOR_BLACK_PIECE : COLOR_RED_PIECE;
+                piecePaint.setColor(0x99633818);
+                canvas.drawCircle(cx, cy + cell * 0.05f, radius, piecePaint);
+                piecePaint.setColor(COLOR_BOARD_BG);
                 canvas.drawCircle(cx, cy, radius, piecePaint);
-
-                Paint inner = new Paint(Paint.ANTI_ALIAS_FLAG);
-                inner.setStyle(Paint.Style.STROKE);
-                inner.setStrokeWidth(Math.max(1.2f, cell * 0.035f));
-                inner.setColor(COLOR_BOARD_BG);
-                canvas.drawCircle(cx, cy, radius * 0.82f, inner);
-
-                pieceTextPaint.setColor(COLOR_BOARD_BG);
+                ring.setColor(ink);
+                ring.setStrokeWidth(Math.max(1f, cell * 0.021f));
+                canvas.drawCircle(cx, cy, radius, ring);
+                canvas.drawCircle(cx, cy, radius * 0.84f, ring);
+                pieceTextPaint.setColor(ink);
                 Paint.FontMetrics fm = pieceTextPaint.getFontMetrics();
                 float baseline = cy - (fm.ascent + fm.descent) / 2f;
                 canvas.drawText(p.displayName(), cx, baseline, pieceTextPaint);

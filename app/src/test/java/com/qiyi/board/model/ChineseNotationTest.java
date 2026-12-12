@@ -324,6 +324,40 @@ public class ChineseNotationTest {
         assertNull(ChineseNotation.toNotation(null, 9, 0, 8, 0));
     }
 
+    @Test public void 注释和回合号不进入实际成功前缀() {
+        XiangqiBoard board = initial();
+        ChineseNotation.Result result = ChineseNotation.replay(board,
+                "1. 炮二平五 [旁注] {注} 马8进7 2、炮五进五 马2进3", true);
+        assertFalse(result.ok);
+        assertEquals(3, result.failedIndex);
+        assertEquals(java.util.Arrays.asList("炮二平五", "马8进7"), result.appliedTokens);
+        String saved = Fen.encode(board);
+        board.setSideToMove(Piece.Kind.BLACK);
+        board.undo();
+        assertEquals(saved, Fen.encode(board));
+        board.undo();
+        assertEquals(Piece.Kind.BLACK, board.sideToMove());
+        board.undo();
+        assertEquals(INITIAL_FEN, Fen.encode(board));
+        assertFalse(board.canUndo());
+    }
+
+    @Test public void 空谱与非法首手不改变已恢复的局面() throws Exception {
+        XiangqiBoard board = initial();
+        String saved = "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C2C4/9/RNBAKABNR b - - 0 1";
+        Fen.decodeInto(saved, board);
+        board.clearHistory();
+        for (String text : new String[]{"1. [注] {旁注}", "炮二平九"}) {
+            assertTrue(ChineseNotation.replay(board, text, true).appliedTokens.isEmpty());
+            assertEquals(saved, Fen.encode(board));
+            assertFalse(board.canUndo());
+        }
+        assertEquals(java.util.Collections.singletonList("马8进7"),
+                ChineseNotation.replay(board, "【续】马8进7", false).appliedTokens);
+        board.undo();
+        assertEquals(saved, Fen.encode(board));
+    }
+
     // ------------------------------------------------------------ 整段重放
 
     @Test
