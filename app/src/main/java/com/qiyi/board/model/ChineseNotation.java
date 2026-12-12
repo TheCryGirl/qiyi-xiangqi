@@ -3,6 +3,7 @@ package com.qiyi.board.model;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Collections;
+import java.util.regex.Pattern;
 
 /**
  * 中国象棋中文记谱（四字谱）的解析、走子与生成。
@@ -38,7 +39,9 @@ import java.util.Collections;
  * 没有标记的 {@code 馬8进7} 只能按当前行棋方解析；黑先的局面不先写换边，就会被当成红方着法
  * 走成完全不同的棋。因此含换边事件的棋谱不是「红先的标准谱」：事件会原样留在
  * {@link Result#appliedTokens} 里，调用方据此显示与持久化，把黑先起的非标准起点讲清楚，
- * 而不是冒充完整标准谱。
+ * 而不是冒充完整标准谱。整谱导入若要求「连续不换边的对局」，用
+ * {@link #replay(XiangqiBoard, String, boolean, boolean)} 的 {@code allowSideChanges=false}
+ * 把含换边的棋谱整段拒掉；整段只有换边、没有着法的「棋谱」也不会被拿来重置棋盘。
  *
  * <p>「正式着法」与「自由编辑」是两件事：{@link #toNotation} 只负责把一步走法写成四字谱
  * （自由摆棋也要能显示），{@link #toRecordedNotation} 才是写进正式棋谱的闸门 ——
@@ -106,14 +109,21 @@ public final class ChineseNotation {
     /**
      * 一次 {@link #apply} / {@link #replay} 的结果。
      *
-     * <p>成功时 {@code ok == true}、{@code message == null}：单步的 {@code appliedCount} 为 1，
-     * 整段棋谱的 {@code appliedCount} 为走成的步骤数（<b>含换边事件</b>，与
-     * {@code appliedTokens} 等长，等于该段留下的撤销次数）；{@code failedIndex} 为 0、
+     * <p>成功时 {@code ok == true}、{@code message == null}：单步的 {@code appliedCount} 为 1；
+     * 整段棋谱的 {@code appliedCount} 为真正落地的步骤数（<b>含换边事件</b>），等于
+     * {@code appliedTokens} 的长度，也等于这段棋谱留下的撤销次数；{@code failedIndex} 为 0、
      * {@code failedToken} 为 null。
      *
-     * <p>失败时 {@code message} 是可直接展示的中文原因，{@code appliedCount} 为已经走成的步骤数，
-     * {@code failedIndex} 为出错那一步的序号（从 1 起，等于已走成步骤数 + 1），{@code failedToken} 为
-     * 出错的那个记谱。<b>失败不会回滚已经走成的步骤。</b>
+     * <p>失败时 {@code message} 是可直接展示的中文原因。{@code appliedCount}
+     * <b>永远是 {@code appliedTokens} 的长度</b>（成功失败都一样）：{@code appliedTokens} 只装
+     * 真正写进盘面的前缀，所以 {@code appliedCount == 0} 表示一步都没写 —— 整段被拒、
+     * 第一手着法就失败，或者棋盘为空；中途失败才有非空前缀，
+     * <b>且失败不会回滚已经走成的步骤</b>。
+     *
+     * <p>{@code failedIndex} 是出错那一步<b>在整段棋谱里的序号</b>（从 1 起，换边事件也算一步），
+     * 因此它<b>不一定等于 {@code appliedCount + 1}</b>：整段被拒时没有「具体哪一手出错」，
+     * {@code failedIndex} 为 0、{@code failedToken} 为 null（棋盘为空时同样如此）；
+     * 只有「逐手走到某一步才失败」时，{@code failedIndex} 才等于前缀长度 + 1。
      */
     public static final class Result {
         public final boolean ok;
@@ -153,16 +163,8 @@ public final class ChineseNotation {
     private static final String BLACK_DIGITS = "123456789";
     private static final String NUMBER_SEPARATORS = ".、．,，:：)）";
 
-    /** 换边词的正则片段：整段文字恰好命中它才算事件，别的括号内容一律还是注释。 */
-    private static final String SIDE_SWAP_WORD = "换边|换手";
-
-    /** 切分前给换边事件用的占位符：括号会被当注释剥掉，事件得先换个记号活下来。 */
-    private static final String SWAP_SENTINEL = "\u0001";
-
-    /** 会被当成注释剥掉的括号对（左、右；ASCII 括号需要转义）。 */
-    private static final String[][] COMMENT_GROUPS = {
-            {"（", "）"}, {"【", "】"}, {"\\(", "\\)"}, {"\\[", "\\]"}, {"\\{", "\\}"}
-    };
+    /** 换边词的正则：整段文字恰好命中它才算事件，别的括号内容一律还是注释。 */
+    private static final Pattern SIDE_SWAP_PATTERN = Pattern.compile("换边|换手");
 
     private ChineseNotation() {
     }
@@ -186,7 +188,7 @@ public final class ChineseNotation {
      * {@code （换边中）}）时仍是注释，不会被偷偷当成换边。
      */
     public static boolean isSideSwap(String text) {
-        return text != null && normalize(text).matches(SIDE_SWAP_WORD);
+        return text != null && isSideSwapWord(normalize(text));
     }
 
     /**
@@ -246,31 +248,70 @@ public final class ChineseNotation {
     }
 
     /**
+     * 重放整段棋谱（等价于允许换边事件）。
+     *
+     * @see #replay(XiangqiBoard, String, boolean, boolean)
+     */
+    public static Result replay(XiangqiBoard board, String transcript,
+                                boolean fromInitialPosition) {
+        return replay(board, transcript, fromInitialPosition, true);
+    }
+
+    /**
      * 重放整段棋谱。
      *
-     * @param fromInitialPosition {@code true} 时先回到标准开局并清空撤销历史；
+     * @param fromInitialPosition {@code true} 时先回到标准开局并清空撤销历史（整谱导入）；
      *                            {@code false} 时接在当前局面上续走
+     * @param allowSideChanges    {@code false} 表示这份棋谱必须是「不换边」的连续对局：
+     *                            只要出现换边事件就整段拒绝，盘面、行棋方与撤销历史都不动。
+     *                            {@code true} 时换边事件照实执行（黑先等非标准起点、自己录下来的
+     *                            含换边的记录都能重放）
      * @param transcript          棋谱文本，按空白/换行（以及中文逗号、顿号、分号）切分；
      *                            回合号（{@code 1.}、{@code 1、}、{@code 1．} 等）与括号注释会被忽略；
      *                            括号里恰好写「换边 / 换手」时按 {@link #SIDE_SWAP} 事件处理
      *
      * <p>逐着调用 {@link #apply}，所以换边事件与真实着法一样，走成多少步就留下多少次撤销。
-     * 空棋谱、解析不出任何一手、或<b>第一手着法</b>就失败时，盘面与撤销历史原样不动
-     * （第一手之前的换边事件也一并不写，避免只翻了个行棋方的半截状态）；中途失败则保留
-     * 已走成的前缀，并用 {@code appliedCount} / {@code failedIndex} / {@code failedToken}
-     * 指明断在哪一手。
+     * 下列情况<b>整段拒绝、一步都不写</b>（盘面、行棋方、撤销历史原样）：
+     * <ul>
+     *   <li>{@code allowSideChanges == false} 且棋谱里出现换边事件；</li>
+     *   <li>整段只有换边事件、没有任何真实着法 —— 一段没有着法的「棋谱」不是棋谱，
+     *       不能借它把棋桌重置成「标准摆法 + 对方先走」；单步 {@link #apply} 仍可换边；</li>
+     *   <li>第一手着法就失败（含它前面的换边事件）。</li>
+     * </ul>
+     * 空棋谱视为成功且什么都不做；中途失败则保留已走成的前缀，并用
+     * {@code appliedCount} / {@code failedIndex} / {@code failedToken} 指明断在哪一手。
      *
      * <p>从标准开局重放时，以换边开头的棋谱表示「黑先」这类非标准起点：它会照实复现，
      * 事件也留在 {@code appliedTokens} 里，因此不会被当成红先的完整标准谱。
      */
     public static Result replay(XiangqiBoard board, String transcript,
-                                boolean fromInitialPosition) {
+                                boolean fromInitialPosition, boolean allowSideChanges) {
         if (board == null) {
             return Result.failed("棋盘为空，无法重放棋谱", null, 0, null);
         }
         List<String> tokens = tokenize(transcript);
         if (tokens.isEmpty()) {
             return Result.applied(null, tokens);
+        }
+        // 先做整段体检：拒绝时一步都不写，盘面与撤销历史保持原样
+        int firstSwap = 0;
+        boolean hasMove = false;
+        for (int i = 0; i < tokens.size(); i++) {
+            if (isSideSwap(tokens.get(i))) {
+                if (firstSwap == 0) {
+                    firstSwap = i + 1;
+                }
+            } else {
+                hasMove = true;
+            }
+        }
+        if (firstSwap > 0 && !allowSideChanges) {
+            return Result.failed("第 " + firstSwap + " 手是换边事件，而这次导入不允许换边："
+                    + "整段被拒绝，盘面没有改动", null, 0, null);
+        }
+        if (!hasMove) {
+            return Result.failed("这段棋谱只有换边事件、没有可重放的着法："
+                    + "整谱导入不会为了换边去重置棋盘（单步「走这一步」仍可换边）", null, 0, null);
         }
         // 先在副本上试到「第一手着法」：换边是事件，真正的第一手是它后面的第一个着法。
         // 失败就绝不碰原盘（行棋方也不动），序号仍按整段棋谱里的位置给出。
@@ -732,63 +773,110 @@ public final class ChineseNotation {
 
     // ---------------------------------------------------------------- 文本切分
 
-    /** 去掉括号注释后按空白与中文标点切分，并剔除回合号；明确标记的换边变成 {@link #SIDE_SWAP}。 */
+    /**
+     * 切分棋谱：括号注释被丢掉，括号里恰好是换边词时换成 {@link #SIDE_SWAP} 事件，
+     * 其余按空白与中文标点切成着法，并剔除回合号。
+     *
+     * <p>一次扫描搞定，不用占位符（占位符会和控制字符撞车：输入里真的带 {@code U+0001}
+     * 就可能被误认成换边）。
+     */
     private static List<String> tokenize(String transcript) {
         List<String> tokens = new ArrayList<>();
         if (transcript == null) {
             return tokens;
         }
-        String text = stripComments(markSideSwaps(transcript));
-        for (String raw : text.split("[\\s，,、；;]+")) {
-            String token = normalize(raw);
-            if (SWAP_SENTINEL.equals(raw) || isSideSwap(token)) {
-                // 明确标记的换边（括号写法被换成了占位符；裸写的「换边 / 换手」同样算）
+        StringBuilder plain = new StringBuilder(transcript.length());
+        int index = 0;
+        while (index < transcript.length()) {
+            char open = transcript.charAt(index);
+            char close = closingBracket(open);
+            int end = close == 0 ? -1 : transcript.indexOf(close, index + 1);
+            if (end < 0) {
+                // 普通字符，或没有配对右括号：原样留着，交给解析给出原因
+                plain.append(open);
+                index++;
+                continue;
+            }
+            if (isSideSwapWord(transcript.substring(index + 1, end))) {
+                // 先把事件前面的着法结算掉，顺序才不会乱
+                addTokens(tokens, plain);
+                plain.setLength(0);
                 tokens.add(SIDE_SWAP);
-                continue;
+            } else {
+                plain.append(' ');   // 其它括号仍是注释
             }
-            if (token.isEmpty() || isMoveNumber(token)) {
-                continue;
-            }
-            tokens.add(token);
+            index = end + 1;
         }
+        addTokens(tokens, plain);
         return tokens;
     }
 
-    /**
-     * 把「括号里恰好是换边词」的括号组换成占位符，其余括号留给 {@link #stripComments} 当注释。
-     *
-     * <p>占位符两侧补空格，使它总能被切成独立 token，不会和相邻的着法粘在一起。
-     */
-    private static String markSideSwaps(String text) {
-        String result = text;
-        for (String[] group : COMMENT_GROUPS) {
-            result = result.replaceAll(
-                    group[0] + "[\\s\\u3000]*(?:" + SIDE_SWAP_WORD + ")[\\s\\u3000]*" + group[1],
-                    " " + SWAP_SENTINEL + " ");
+    /** 左括号对应的右括号；不是括号返回 0。 */
+    private static char closingBracket(char open) {
+        switch (open) {
+            case '（':
+                return '）';
+            case '(':
+                return ')';
+            case '【':
+                return '】';
+            case '[':
+                return ']';
+            case '{':
+                return '}';
+            default:
+                return 0;
         }
-        return result;
     }
 
-    /** 去掉 （…）、(…)、【…】、[…] 这类注释；注释里允许有空白与换行。 */
-    private static String stripComments(String text) {
-        String result = text;
-        result = result.replaceAll("（[^）]*）", " ");
-        result = result.replaceAll("\\([^)]*\\)", " ");
-        result = result.replaceAll("【[^】]*】", " ");
-        result = result.replaceAll("\\[[^\\]]*\\]", " ");
-        result = result.replaceAll("\\{[^}]*}", " ");
-        return result;
+    /** 去掉空白后整段就是换边词（{@code （换边）}、{@code （ 换手 ）} 都算）。 */
+    private static boolean isSideSwapWord(String text) {
+        return SIDE_SWAP_PATTERN.matcher(stripBlank(text)).matches();
     }
 
-    /** 去空白、去首尾标点、去掉可能粘在前面的回合号（如 {@code 1.炮二平五}）。 */
+    /** 把一段普通文本切成 token 追加到 {@code tokens}；裸写的「换边 / 换手」也是事件。 */
+    private static void addTokens(List<String> tokens, CharSequence text) {
+        for (String raw : text.toString().split("[\\s，,、；;]+")) {
+            String token = normalize(raw);
+            if (token.isEmpty() || isMoveNumber(token)) {
+                continue;
+            }
+            tokens.add(isSideSwap(token) ? SIDE_SWAP : token);
+        }
+    }
+
+    private static String stripBlank(String text) {
+        StringBuilder sb = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (!Character.isWhitespace(c) && c != '\u3000') {
+                sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+
+    /** 去空白、去控制字符、去首尾标点、去掉可能粘在前面的回合号（如 {@code 1.炮二平五}）。 */
     private static String normalize(String raw) {
         if (raw == null) {
             return "";
         }
-        String token = stripEdges(raw.trim());
+        String token = stripEdges(stripControl(raw.trim()));
         token = stripMoveNumber(token);
         token = stripEdges(token);
         return token.replaceAll("\\s+", "");
+    }
+
+    /** 粘进来的控制字符（复制粘贴常见）既不是着法也不是事件，直接丢掉。 */
+    private static String stripControl(String text) {
+        StringBuilder sb = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (!Character.isISOControl(c)) {
+                sb.append(c);
+            }
+        }
+        return sb.toString();
     }
 
     private static String stripEdges(String text) {

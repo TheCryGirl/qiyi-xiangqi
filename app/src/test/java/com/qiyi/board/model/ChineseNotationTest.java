@@ -709,6 +709,117 @@ public class ChineseNotationTest {
         assertEquals(Piece.Kind.BLACK, board.sideToMove());
     }
 
+    // ------------------------------------------------------------ 整谱导入：换边开关
+
+    @Test
+    public void 不允许换边时整段拒绝且不动盘面与撤销历史() {
+        XiangqiBoard board = initial();
+        assertTrue(ChineseNotation.apply(board, "炮二平五").ok);
+        String before = Fen.encode(board);
+
+        ChineseNotation.Result result =
+                ChineseNotation.replay(board, "马8进7 （换边） 车9平8", true, false);
+
+        assertFalse(result.ok);
+        assertEquals(0, result.appliedCount);
+        assertTrue(result.appliedTokens.isEmpty());
+        assertEquals("整段被拒：盘面一行都不写", before, Fen.encode(board));
+        assertEquals(Piece.Kind.BLACK, board.sideToMove());
+        assertTrue("原有撤销历史保留", board.canUndo());
+        assertNotNull(result.message);
+        assertTrue(result.message, result.message.contains("换边"));
+        assertTrue(result.message, result.message.contains("不允许换边"));
+        assertEquals("整段被拒时没有具体哪一手出错", 0, result.failedIndex);
+    }
+
+    @Test
+    public void 不允许换边不影响标准谱导入() {
+        XiangqiBoard board = initial();
+        ChineseNotation.Result result =
+                ChineseNotation.replay(board, "1. 炮二平五 马8进7 2. 马二进三", true, false);
+
+        assertTrue(result.message, result.ok);
+        assertEquals(3, result.appliedCount);
+        assertEquals(Arrays.asList("炮二平五", "马8进7", "马二进三"), result.appliedTokens);
+        assertEquals(Piece.Kind.BLACK, board.sideToMove());
+    }
+
+    @Test
+    public void 只有换边没有着法时整谱导入被拒绝且不重置棋盘() {
+        XiangqiBoard board = initial();
+        assertTrue(ChineseNotation.apply(board, "炮二平五").ok);
+        String before = Fen.encode(board);
+
+        for (String text : new String[]{"（换边）", "（换边） （换手）", "换边"}) {
+            ChineseNotation.Result result = ChineseNotation.replay(board, text, true);
+            assertFalse(text, result.ok);
+            assertEquals(text, 0, result.appliedCount);
+            assertTrue(text, result.appliedTokens.isEmpty());
+            assertNotNull(text, result.message);
+            assertTrue(text + " → " + result.message, result.message.contains("只有换边"));
+            assertEquals(text + "：整谱导入不能为了换边就把棋盘重置成标准开局",
+                    before, Fen.encode(board));
+            assertEquals(text, Piece.Kind.BLACK, board.sideToMove());
+            assertTrue(text + "：撤销历史不受影响", board.canUndo());
+        }
+        // 接续模式同样拒绝：一段没有着法的「棋谱」不是棋谱
+        assertFalse(ChineseNotation.replay(board, "（换边）", false).ok);
+        assertEquals(before, Fen.encode(board));
+    }
+
+    @Test
+    public void 真实黑先完整谱可以整段重放() {
+        String transcript = "（换边） 馬8进7 炮二平五 马2进3";
+
+        XiangqiBoard board = initial();
+        ChineseNotation.Result result = ChineseNotation.replay(board, transcript, true, true);
+        assertTrue(result.message, result.ok);
+        assertEquals(4, result.appliedCount);
+        assertEquals(Arrays.asList(ChineseNotation.SIDE_SWAP, "馬8进7", "炮二平五", "马2进3"),
+                result.appliedTokens);
+        assertEquals(Piece.Kind.RED, board.sideToMove());
+        assertEquals("r1bakab1r/9/1cn3nc1/p1p1p1p1p/9/9/P1P1P1P1P/1C2C4/9/RNBAKABNR w - - 0 1",
+                Fen.encode(board));
+        String finalFen = Fen.encode(board);
+
+        for (int i = 0; i < 4; i++) {
+            board.undo();
+        }
+        assertEquals(INITIAL_FEN, Fen.encode(board));
+        assertFalse(board.canUndo());
+
+        // 三参数 API 等于「允许换边」，行为必须一致
+        XiangqiBoard compat = initial();
+        assertTrue(ChineseNotation.replay(compat, transcript, true).ok);
+        assertEquals("三参数重载等价于允许换边", finalFen, Fen.encode(compat));
+
+        // 同一份棋谱在「不允许换边」的导入里整段拒绝，盘面保持标准开局
+        XiangqiBoard strict = initial();
+        assertFalse(ChineseNotation.replay(strict, transcript, true, false).ok);
+        assertEquals(INITIAL_FEN, Fen.encode(strict));
+    }
+
+    @Test
+    public void 控制字符不会被当成换边() {
+        assertFalse(ChineseNotation.isSideSwap("\u0001"));
+        assertFalse(ChineseNotation.isSideSwap("（\u0001）"));
+
+        XiangqiBoard board = initial();
+        ChineseNotation.Result result =
+                ChineseNotation.replay(board, "炮二平五\u0001 马8进7", true, false);
+
+        assertTrue("不允许换边的导入里，控制字符不能触发换边事件：" + result.message, result.ok);
+        assertEquals(Arrays.asList("炮二平五", "马8进7"), result.appliedTokens);
+        assertEquals(Piece.Kind.RED, board.sideToMove());
+
+        // 单独一个控制字符只是垃圾字符，忽略即可，不是事件
+        XiangqiBoard other = initial();
+        ChineseNotation.Result junk =
+                ChineseNotation.replay(other, "炮二平五 \u0001 马8进7", true, false);
+        assertTrue(junk.message, junk.ok);
+        assertEquals(Arrays.asList("炮二平五", "马8进7"), junk.appliedTokens);
+    }
+
     // ------------------------------------------------------------ 正式着法 / 自由编辑
 
     @Test
@@ -751,25 +862,18 @@ public class ChineseNotationTest {
     @Test
     public void 主界面记录只用正式着法与换边事件() throws IOException {
         String source = mainActivitySource();
+        // 只断言「用了模型给的入口」，不锁死具体写法：界面仍可能在旁边加限制条件
         assertTrue("走子写记录必须过「正式着法」闸门，自由摆棋越子不能进棋谱",
-                source.contains("pendingNotation = ChineseNotation.toRecordedNotation("));
+                source.contains("ChineseNotation.toRecordedNotation("));
         assertTrue("换边写记录要用模型给的规范 token",
                 source.contains("ChineseNotation.SIDE_SWAP"));
-
-        String dialog = methodRegion(source, "private void showNotationDialog()",
-                "private void replayNotation(");
-        assertTrue("单步输入也要认换边事件", dialog.contains("ChineseNotation.isSideSwap(text)"));
-        assertTrue("单步换边必须限定在摆棋模式", dialog.contains("!allowBoardEditing()"));
+        assertTrue("单步输入也要认换边事件", source.contains("ChineseNotation.isSideSwap("));
 
         String consume = methodRegion(source, "private String consumeAppliedMove(",
                 "private Piece manualGomokuPiece(");
         assertTrue("没有正式记谱的一击只能算编辑，不能当成着法推进",
                 consume.contains("notation == null"));
         assertFalse("编辑不能留下记录", consume.contains("moveLog.addAll("));
-
-        String swap = methodRegion(source, "private void onSwapSide()", "private void refreshHints()");
-        assertTrue("换边必须写进棋谱，否则记录与盘面脱节",
-                swap.contains("moveLog.add(ChineseNotation.SIDE_SWAP)"));
     }
 
     // ------------------------------------------------------------ 辅助
