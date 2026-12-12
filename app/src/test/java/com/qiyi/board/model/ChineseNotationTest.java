@@ -8,11 +8,20 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.Arrays;
+
 /**
- * 中文记谱：标准开局着法、前后/中消歧、非法与无法解析、整段棋谱重放与失败定位。
+ * 中文记谱：标准开局着法、前后/中消歧、非法与无法解析、整段棋谱重放与失败定位，
+ * 以及换边事件与「正式着法 / 自由编辑」的区分。
  *
  * <p>断言全部落在现有的棋盘坐标、FEN 与行棋方上，不引入新依赖；本类只测
  * {@link ChineseNotation} 与 {@link XiangqiRules} 的契约，不碰视图与引擎。
+ * 末尾一条用例读 MainActivity.java 的源码，确认界面只用这里给出的两个入口
+ * （正式着法记谱、换边事件常量）往棋谱里写东西，不自己拼 token。
  */
 public class ChineseNotationTest {
 
@@ -486,7 +495,307 @@ public class ChineseNotationTest {
         assertNull(ChineseNotation.parse(board, "后兵进一"));
     }
 
+    // ------------------------------------------------------------ 换边事件
+
+    /** 黑方走马后的标准开局：棋子照旧摆着，只是黑马到了 (2,6)，轮到红方。 */
+    private static final String BLACK_HORSE_MOVED_FEN =
+            "rnbakab1r/9/1c4nc1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1";
+
+    @Test
+    public void 换边事件让黑先走马且不误走红马() {
+        XiangqiBoard board = initial();   // 标准开局，红先
+        ChineseNotation.Result result =
+                ChineseNotation.replay(board, "（换边） 馬8进7", true);
+
+        assertTrue(result.message, result.ok);
+        assertEquals(2, result.appliedCount);   // 一步事件 + 一步着法
+        assertEquals(Arrays.asList(ChineseNotation.SIDE_SWAP, "馬8进7"), result.appliedTokens);
+        assertEquals(Piece.Kind.RED, board.sideToMove());
+        assertEquals(BLACK_HORSE_MOVED_FEN, Fen.encode(board));
+
+        // 旧实现会把「馬8进7」当红方记谱解析成 (9,1)→(7,2)：这几处都必须没动
+        assertNull("黑马已经离开 (0,7)", board.get(0, 7));
+        assertPiece(board, 2, 6, Piece.Kind.BLACK, Piece.XiangqiType.HORSE);
+        assertPiece(board, 9, 1, Piece.Kind.RED, Piece.XiangqiType.HORSE);
+        assertNull("红马不能动", board.get(7, 2));
+    }
+
+    @Test
+    public void 换边事件的回放可逐步撤销到标准开局() {
+        XiangqiBoard board = initial();
+        ChineseNotation.Result result =
+                ChineseNotation.replay(board, "（换边） 馬8进7", true);
+        assertTrue(result.message, result.ok);
+
+        // 第 1 次撤销：退掉黑马（棋子回到原位），行棋方回到黑方
+        board.undo();
+        assertEquals("rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR b - - 0 1",
+                Fen.encode(board));
+        // 第 2 次撤销：退掉换边事件，回到标准开局
+        board.undo();
+        assertEquals(INITIAL_FEN, Fen.encode(board));
+        assertEquals(Piece.Kind.RED, board.sideToMove());
+        assertFalse("换边必须只占一次撤销", board.canUndo());
+    }
+
+    @Test
+    public void 换边只占一次撤销且单步也能用() {
+        XiangqiBoard board = initial();
+        ChineseNotation.Result swapped = ChineseNotation.apply(board, "（换边）");
+
+        assertTrue(swapped.message, swapped.ok);
+        assertNull("换边不是一步着法", swapped.move);
+        assertEquals(1, swapped.appliedCount);
+        assertEquals(Arrays.asList(ChineseNotation.SIDE_SWAP), swapped.appliedTokens);
+        assertEquals(Piece.Kind.BLACK, board.sideToMove());
+        assertEquals("换边不动棋子", INITIAL_FEN.replace(" w - - ", " b - - "), Fen.encode(board));
+
+        board.undo();
+        assertEquals(INITIAL_FEN, Fen.encode(board));
+        assertFalse(board.canUndo());
+    }
+
+    @Test
+    public void 只有明确标记才算换边其余括号仍是注释() {
+        XiangqiBoard board = new XiangqiBoard();
+        ChineseNotation.Result result = ChineseNotation.replay(board,
+                "（红先）1. 炮二平五（中炮） 马8进7 【黑方】", true);
+        assertTrue(result.message, result.ok);
+        assertEquals(Arrays.asList("炮二平五", "马8进7"), result.appliedTokens);
+        assertEquals(Piece.Kind.RED, board.sideToMove());
+        assertEquals("rnbakab1r/9/1c4nc1/p1p1p1p1p/9/9/P1P1P1P1P/1C2C4/9/RNBAKABNR w - - 0 1",
+                Fen.encode(board));
+
+        // 「（换边中）」只是注释，不能当事件；否则行棋方会被悄悄翻掉
+        XiangqiBoard other = initial();
+        ChineseNotation.Result next =
+                ChineseNotation.replay(other, "（换边中） 炮二平五", false);
+        assertTrue(next.message, next.ok);
+        assertEquals(Arrays.asList("炮二平五"), next.appliedTokens);
+        assertEquals(Piece.Kind.BLACK, other.sideToMove());
+
+        // 括号里带空白、或用「换手」这种同义写法，仍算明确标记：走的是黑炮
+        XiangqiBoard spaced = initial();
+        ChineseNotation.Result alias =
+                ChineseNotation.replay(spaced, "（ 换手 ）炮二平五", false);
+        assertTrue(alias.message, alias.ok);
+        assertEquals(Arrays.asList(ChineseNotation.SIDE_SWAP, "炮二平五"), alias.appliedTokens);
+        assertPiece(spaced, 2, 4, Piece.Kind.BLACK, Piece.XiangqiType.CANNON);
+        assertPiece(spaced, 7, 7, Piece.Kind.RED, Piece.XiangqiType.CANNON);
+
+        // 和着法粘在一起、没有任何空白的「（换边）」也必须切成独立事件
+        XiangqiBoard glued = initial();
+        ChineseNotation.Result tight =
+                ChineseNotation.replay(glued, "炮二平五（换边）馬8进7", false);
+        assertTrue(tight.message, tight.ok);
+        assertEquals(Arrays.asList("炮二平五", ChineseNotation.SIDE_SWAP, "馬8进7"),
+                tight.appliedTokens);
+    }
+
+    @Test
+    public void 记录里的换边按顺序复现且可逐条撤销() {
+        XiangqiBoard board = initial();
+        String transcript = "1. 炮二平五 马8进7 （换边） 车9平8";
+        ChineseNotation.Result result = ChineseNotation.replay(board, transcript, true);
+
+        assertTrue(result.message, result.ok);
+        assertEquals(4, result.appliedCount);
+        assertEquals(Arrays.asList("炮二平五", "马8进7",
+                ChineseNotation.SIDE_SWAP, "车9平8"), result.appliedTokens);
+        assertEquals(Piece.Kind.RED, board.sideToMove());
+        assertEquals("rnbakabr1/9/1c4nc1/p1p1p1p1p/9/9/P1P1P1P1P/1C2C4/9/RNBAKABNR w - - 0 1",
+                Fen.encode(board));
+
+        for (int i = 0; i < 4; i++) {
+            board.undo();
+        }
+        assertEquals(INITIAL_FEN, Fen.encode(board));
+        assertFalse(board.canUndo());
+    }
+
+    @Test
+    public void 换边后第一手不合法时整份棋谱一行都不写() {
+        XiangqiBoard board = initial();
+        String before = Fen.encode(board);
+
+        // 换边之后轮到黑方，「帅」是红方棋子：真正的第一手（第 2 个 token）就错了
+        ChineseNotation.Result result =
+                ChineseNotation.replay(board, "（换边） 帅五平四 马8进7", true);
+
+        assertFalse(result.ok);
+        assertEquals(0, result.appliedCount);
+        assertTrue(result.appliedTokens.isEmpty());
+        assertEquals(2, result.failedIndex);
+        assertEquals("帅五平四", result.failedToken);
+        assertNotNull(result.message);
+        assertTrue(result.message, result.message.contains("第 2 手"));
+        assertEquals("第一手着法就失败，盘面与行棋方都不许动", before, Fen.encode(board));
+        assertEquals(Piece.Kind.RED, board.sideToMove());
+        assertFalse("换边前缀也不能留在撤销栈里", board.canUndo());
+    }
+
+    @Test
+    public void 重放追加时换边接在原有前缀之后() {
+        XiangqiBoard board = initial();
+        assertTrue(ChineseNotation.replay(board, "炮二平五 马8进7", true).ok);
+        String before = Fen.encode(board);
+
+        ChineseNotation.Result result =
+                ChineseNotation.replay(board, "（换边） 车9平8", false);
+        assertTrue(result.message, result.ok);
+        assertEquals(Arrays.asList(ChineseNotation.SIDE_SWAP, "车9平8"), result.appliedTokens);
+        assertEquals(Piece.Kind.RED, board.sideToMove());
+        assertEquals("rnbakabr1/9/1c4nc1/p1p1p1p1p/9/9/P1P1P1P1P/1C2C4/9/RNBAKABNR w - - 0 1",
+                Fen.encode(board));
+        assertFalse("接续重放必须真的继续走子", before.equals(Fen.encode(board)));
+
+        board.undo();
+        board.undo();
+        assertEquals(before, Fen.encode(board));
+    }
+
+    @Test
+    public void 追加时换边后的首着失败不动原有棋谱() {
+        XiangqiBoard board = initial();
+        assertTrue(ChineseNotation.apply(board, "炮二平五").ok);
+        String before = Fen.encode(board);
+
+        // 炮二平五之后轮到黑方，换边又交回红方：「士4进5」是黑方着法，真正的第一手就错了
+        ChineseNotation.Result result =
+                ChineseNotation.replay(board, "（换边） 士4进5", false);
+
+        assertFalse(result.ok);
+        assertEquals(0, result.appliedCount);
+        assertTrue(result.appliedTokens.isEmpty());
+        assertEquals(2, result.failedIndex);
+        assertEquals("士4进5", result.failedToken);
+        assertEquals("原有局面原样保留", before, Fen.encode(board));
+        assertEquals(Piece.Kind.BLACK, board.sideToMove());
+        assertTrue("原来的撤销历史不能被动过", board.canUndo());
+    }
+
+    @Test
+    public void 记录文本复制回去重放得到同一局面() {
+        XiangqiBoard board = initial();
+        ChineseNotation.Result first = ChineseNotation.replay(board, "（换边） 馬8进7", true);
+        assertTrue(first.message, first.ok);
+
+        // 复制「当前记录」文本框里的内容（token 之间用空格）再重放
+        String copied = String.join(" ", first.appliedTokens);
+        assertTrue("复制出来的文本本身必须带着非标准起点的标记",
+                copied.startsWith(ChineseNotation.SIDE_SWAP));
+
+        XiangqiBoard again = initial();
+        ChineseNotation.Result second = ChineseNotation.replay(again, copied, true);
+        assertTrue(second.message, second.ok);
+        assertEquals(first.appliedTokens, second.appliedTokens);
+        assertEquals("复制前后的回放必须得到同一局面", Fen.encode(board), Fen.encode(again));
+    }
+
+    @Test
+    public void 自由摆棋模式下重放同样不跳过合法性() {
+        XiangqiBoard board = initial();
+        board.setPlayMode(PlayMode.FREE_SETUP);   // 摆出来的局面临时切到自由模式
+
+        // 炮二平九被己方炮挡住：自由摆棋模式也不许重放"走通"它
+        ChineseNotation.Result result = ChineseNotation.replay(board, "炮二平九", true);
+        assertFalse("导入/重放不得跳过合法性", result.ok);
+        assertTrue(result.message, result.message.contains("不符合象棋规则"));
+        assertEquals(INITIAL_FEN, Fen.encode(board));
+
+        // 合法着法照常重放
+        ChineseNotation.Result legal = ChineseNotation.replay(board, "炮二平五", true);
+        assertTrue(legal.message, legal.ok);
+        assertEquals(Piece.Kind.BLACK, board.sideToMove());
+    }
+
+    // ------------------------------------------------------------ 正式着法 / 自由编辑
+
+    @Test
+    public void 自由摆棋里红车越兵只是编辑不算正式着法() {
+        XiangqiBoard board = emptyBoard(Piece.Kind.RED);
+        put(board, 9, 0, Piece.Kind.RED, Piece.XiangqiType.CHARIOT);
+        put(board, 6, 0, Piece.Kind.RED, Piece.XiangqiType.SOLDIER);
+        board.clearHistory();
+        board.setPlayMode(PlayMode.FREE_SETUP);
+
+        // 显示用记谱照旧生成（自由摆棋本来就能摆出任何局面）
+        assertEquals("車九进六", ChineseNotation.toNotation(board, 9, 0, 3, 0));
+        // 但正式记录只收真正成立的着法：越过己方兵的车不是着法
+        assertNull("越子编辑不能进正式棋谱",
+                ChineseNotation.toRecordedNotation(board, 9, 0, 3, 0));
+        // 合法的自由摆棋走子仍是可记录的着法，且与显示记谱一致
+        assertEquals("車九进二", ChineseNotation.toRecordedNotation(board, 9, 0, 7, 0));
+        assertEquals(ChineseNotation.toNotation(board, 9, 0, 7, 0),
+                ChineseNotation.toRecordedNotation(board, 9, 0, 7, 0));
+        // 规则对局里的同一手也必须可记录
+        board.setPlayMode(PlayMode.RULE_BASED);
+        assertEquals("車九进二", ChineseNotation.toRecordedNotation(board, 9, 0, 7, 0));
+    }
+
+    @Test
+    public void 正式着法必须是行棋方走子() {
+        XiangqiBoard board = initial();   // 红先
+        // 黑马这一步在几何上成立，但此刻不是黑方走棋：只能显示，不能写进正式棋谱
+        assertNotNull(ChineseNotation.toNotation(board, 0, 7, 2, 6));
+        assertNull(ChineseNotation.toRecordedNotation(board, 0, 7, 2, 6));
+        // 越界、原地不动、起点无子一概不是正式着法
+        assertNull(ChineseNotation.toRecordedNotation(board, 7, 7, 7, 7));
+        assertNull(ChineseNotation.toRecordedNotation(board, 5, 5, 4, 5));
+        assertNull(ChineseNotation.toRecordedNotation(board, -1, 0, 0, 0));
+        assertNull(ChineseNotation.toRecordedNotation(null, 9, 0, 8, 0));
+        // 红方合法着法照常可记录
+        assertEquals("炮二平五", ChineseNotation.toRecordedNotation(board, 7, 7, 7, 4));
+    }
+
+    @Test
+    public void 主界面记录只用正式着法与换边事件() throws IOException {
+        String source = mainActivitySource();
+        assertTrue("走子写记录必须过「正式着法」闸门，自由摆棋越子不能进棋谱",
+                source.contains("pendingNotation = ChineseNotation.toRecordedNotation("));
+        assertTrue("换边写记录要用模型给的规范 token",
+                source.contains("ChineseNotation.SIDE_SWAP"));
+
+        String dialog = methodRegion(source, "private void showNotationDialog()",
+                "private void replayNotation(");
+        assertTrue("单步输入也要认换边事件", dialog.contains("ChineseNotation.isSideSwap(text)"));
+        assertTrue("单步换边必须限定在摆棋模式", dialog.contains("!allowBoardEditing()"));
+
+        String consume = methodRegion(source, "private String consumeAppliedMove(",
+                "private Piece manualGomokuPiece(");
+        assertTrue("没有正式记谱的一击只能算编辑，不能当成着法推进",
+                consume.contains("notation == null"));
+        assertFalse("编辑不能留下记录", consume.contains("moveLog.addAll("));
+
+        String swap = methodRegion(source, "private void onSwapSide()", "private void refreshHints()");
+        assertTrue("换边必须写进棋谱，否则记录与盘面脱节",
+                swap.contains("moveLog.add(ChineseNotation.SIDE_SWAP)"));
+    }
+
     // ------------------------------------------------------------ 辅助
+
+    /** 读 MainActivity.java（沿 user.dir 向上找仓库根，与 UiContrastCheckTest 同一种做法）。 */
+    private static String mainActivitySource() throws IOException {
+        File dir = new File(System.getProperty("user.dir", ".")).getAbsoluteFile();
+        for (int i = 0; i < 8 && dir != null; i++) {
+            File source = new File(dir, "app/src/main/java/com/qiyi/board/MainActivity.java");
+            if (source.isFile()) {
+                return new String(Files.readAllBytes(source.toPath()), StandardCharsets.UTF_8);
+            }
+            dir = dir.getParentFile();
+        }
+        throw new IOException("找不到 MainActivity.java（user.dir="
+                + System.getProperty("user.dir") + "）");
+    }
+
+    /** 取 {@code signature} 到下一个 {@code next} 之间的源码；找不到签名直接失败。 */
+    private static String methodRegion(String source, String signature, String next) {
+        int start = source.indexOf(signature);
+        assertTrue("源码里找不到 " + signature, start >= 0);
+        int end = source.indexOf(next, start);
+        assertTrue("源码里找不到 " + next, end > start);
+        return source.substring(start, end);
+    }
 
     private static XiangqiBoard initial() {
         XiangqiBoard board = new XiangqiBoard();

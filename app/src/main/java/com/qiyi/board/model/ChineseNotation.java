@@ -29,6 +29,22 @@ import java.util.Collections;
  *
  * <p>「上/下」是「进/退」的别称，解析时接受，生成时统一写作进/退。
  *
+ * <p>棋谱里还可以出现<b>换边事件</b> {@link #SIDE_SWAP}（写成 {@code （换边）} 或 {@code （换手）}）：
+ * 它只把行棋方交给另一方，不动任何棋子，并且同样只占一次撤销，所以「事件 + 着法」与撤销栈
+ * 一一对应，可以逐步撤销、也可以接在当前局面之后重放。
+ *
+ * <p>换边只在<b>明确标记</b>处生效：只有括号里恰好是「换边 / 换手」才算事件，其余括号
+ * （如 {@code （红先）}、{@code （中炮）}）仍是注释。这一点是必须的 —— 车马炮两边同字，
+ * 没有标记的 {@code 馬8进7} 只能按当前行棋方解析；黑先的局面不先写换边，就会被当成红方着法
+ * 走成完全不同的棋。因此含换边事件的棋谱不是「红先的标准谱」：事件会原样留在
+ * {@link Result#appliedTokens} 里，调用方据此显示与持久化，把黑先起的非标准起点讲清楚，
+ * 而不是冒充完整标准谱。
+ *
+ * <p>「正式着法」与「自由编辑」是两件事：{@link #toNotation} 只负责把一步走法写成四字谱
+ * （自由摆棋也要能显示），{@link #toRecordedNotation} 才是写进正式棋谱的闸门 ——
+ * 它要求这一步本来就是行棋方的合法着法，因此自由摆棋里拖着红车越过己方兵、
+ * 把棋子拖成拐弯走法这类编辑拿不到记谱，不会混进可重演的棋谱里。
+ *
  * <p>已知边界（都是有意为之）：
  * <ul>
  *   <li>生成只认「子 + 纵线/前后 + 方向 + 数字」，不会补写吃子标记、将军符号、
@@ -40,6 +56,14 @@ import java.util.Collections;
  * </ul>
  */
 public final class ChineseNotation {
+
+    /**
+     * 换边事件的规范文本：棋谱里一次「只换行棋方、不动棋子」的可重演事件。
+     *
+     * <p>识别时接受 {@code （换边）}、{@code （换手）} 以及裸写的「换边 / 换手」；
+     * 写进记录时统一用它，撤销步数与记录条目才对得上。
+     */
+    public static final String SIDE_SWAP = "（换边）";
 
     /** 一着棋的起止坐标。 */
     public static final class Move {
@@ -83,11 +107,13 @@ public final class ChineseNotation {
      * 一次 {@link #apply} / {@link #replay} 的结果。
      *
      * <p>成功时 {@code ok == true}、{@code message == null}：单步的 {@code appliedCount} 为 1，
-     * 整段棋谱的 {@code appliedCount} 为走成的着数；{@code failedIndex} 为 0、{@code failedToken} 为 null。
+     * 整段棋谱的 {@code appliedCount} 为走成的步骤数（<b>含换边事件</b>，与
+     * {@code appliedTokens} 等长，等于该段留下的撤销次数）；{@code failedIndex} 为 0、
+     * {@code failedToken} 为 null。
      *
-     * <p>失败时 {@code message} 是可直接展示的中文原因，{@code appliedCount} 为已经走成的着数，
-     * {@code failedIndex} 为出错着法的序号（从 1 起，等于已走成着数 + 1），{@code failedToken} 为
-     * 出错的那个记谱。<b>失败不会回滚已经走成的着法。</b>
+     * <p>失败时 {@code message} 是可直接展示的中文原因，{@code appliedCount} 为已经走成的步骤数，
+     * {@code failedIndex} 为出错那一步的序号（从 1 起，等于已走成步骤数 + 1），{@code failedToken} 为
+     * 出错的那个记谱。<b>失败不会回滚已经走成的步骤。</b>
      */
     public static final class Result {
         public final boolean ok;
@@ -127,6 +153,17 @@ public final class ChineseNotation {
     private static final String BLACK_DIGITS = "123456789";
     private static final String NUMBER_SEPARATORS = ".、．,，:：)）";
 
+    /** 换边词的正则片段：整段文字恰好命中它才算事件，别的括号内容一律还是注释。 */
+    private static final String SIDE_SWAP_WORD = "换边|换手";
+
+    /** 切分前给换边事件用的占位符：括号会被当注释剥掉，事件得先换个记号活下来。 */
+    private static final String SWAP_SENTINEL = "\u0001";
+
+    /** 会被当成注释剥掉的括号对（左、右；ASCII 括号需要转义）。 */
+    private static final String[][] COMMENT_GROUPS = {
+            {"（", "）"}, {"【", "】"}, {"\\(", "\\)"}, {"\\[", "\\]"}, {"\\{", "\\}"}
+    };
+
     private ChineseNotation() {
     }
 
@@ -143,6 +180,16 @@ public final class ChineseNotation {
     }
 
     /**
+     * 这段文字是不是换边事件的明确标记（{@code （换边）}、{@code （换手）}、{@code 换边} 等）。
+     *
+     * <p>只认「整段文字就是换边词」这一种写法：括号里是别的字（{@code （红先）}、
+     * {@code （换边中）}）时仍是注释，不会被偷偷当成换边。
+     */
+    public static boolean isSideSwap(String text) {
+        return text != null && normalize(text).matches(SIDE_SWAP_WORD);
+    }
+
+    /**
      * 解析一条四字谱，用 {@link XiangqiRules#isValidMove} 校验后真正走子。
      *
      * <p>走子沿用视图层的手感：清空源点、写入目标点（吃子即覆盖）、换手，
@@ -155,6 +202,9 @@ public final class ChineseNotation {
     public static Result apply(XiangqiBoard board, String text) {
         if (board == null) {
             return Result.failed("棋盘为空，无法走子", null, 1, text);
+        }
+        if (isSideSwap(text)) {
+            return applySideSwap(board, text);
         }
         Piece.Kind side = board.sideToMove();
         if (side != Piece.Kind.RED && side != Piece.Kind.BLACK) {
@@ -180,16 +230,38 @@ public final class ChineseNotation {
     }
 
     /**
+     * 换边事件：只把行棋方交给另一方，不动棋子。
+     *
+     * <p>{@link XiangqiBoard#setSideToMove} 会压入一条「行棋方变更」记录，因此换边和一步走子
+     * 一样只占一次撤销，撤销后行棋方回到原处；{@code appliedTokens} 里保留规范写法
+     * {@link #SIDE_SWAP}，记录与撤销栈一一对应。
+     */
+    private static Result applySideSwap(XiangqiBoard board, String text) {
+        Piece.Kind side = board.sideToMove();
+        if (side != Piece.Kind.RED && side != Piece.Kind.BLACK) {
+            return Result.failed("没有设定轮到哪一方走棋，无法换边", null, 1, text);
+        }
+        board.setSideToMove(opposite(side));
+        return Result.applied(null, Collections.singletonList(SIDE_SWAP));
+    }
+
+    /**
      * 重放整段棋谱。
      *
      * @param fromInitialPosition {@code true} 时先回到标准开局并清空撤销历史；
      *                            {@code false} 时接在当前局面上续走
      * @param transcript          棋谱文本，按空白/换行（以及中文逗号、顿号、分号）切分；
-     *                            回合号（{@code 1.}、{@code 1、}、{@code 1．} 等）与括号注释会被忽略
+     *                            回合号（{@code 1.}、{@code 1、}、{@code 1．} 等）与括号注释会被忽略；
+     *                            括号里恰好写「换边 / 换手」时按 {@link #SIDE_SWAP} 事件处理
      *
-     * <p>逐着调用 {@link #apply}。空棋谱、解析不出任何一手、或第一手就失败时，
-     * 盘面与撤销历史原样不动；中途失败则保留已走成的前缀，并用
-     * {@code appliedCount} / {@code failedIndex} / {@code failedToken} 指明断在哪一手。
+     * <p>逐着调用 {@link #apply}，所以换边事件与真实着法一样，走成多少步就留下多少次撤销。
+     * 空棋谱、解析不出任何一手、或<b>第一手着法</b>就失败时，盘面与撤销历史原样不动
+     * （第一手之前的换边事件也一并不写，避免只翻了个行棋方的半截状态）；中途失败则保留
+     * 已走成的前缀，并用 {@code appliedCount} / {@code failedIndex} / {@code failedToken}
+     * 指明断在哪一手。
+     *
+     * <p>从标准开局重放时，以换边开头的棋谱表示「黑先」这类非标准起点：它会照实复现，
+     * 事件也留在 {@code appliedTokens} 里，因此不会被当成红先的完整标准谱。
      */
     public static Result replay(XiangqiBoard board, String transcript,
                                 boolean fromInitialPosition) {
@@ -200,12 +272,20 @@ public final class ChineseNotation {
         if (tokens.isEmpty()) {
             return Result.applied(null, tokens);
         }
-        // 先在副本上试第一手：失败就绝不碰原盘
+        // 先在副本上试到「第一手着法」：换边是事件，真正的第一手是它后面的第一个着法。
+        // 失败就绝不碰原盘（行棋方也不动），序号仍按整段棋谱里的位置给出。
         XiangqiBoard probe = copyOf(board, fromInitialPosition);
-        Result first = apply(probe, tokens.get(0));
-        if (!first.ok) {
-            return Result.failed("第 1 手「" + tokens.get(0) + "」失败：" + first.message,
-                    first.move, 1, tokens.get(0));
+        for (int i = 0; i < tokens.size(); i++) {
+            String token = tokens.get(i);
+            Result one = apply(probe, token);
+            if (!one.ok) {
+                int index = i + 1;
+                return Result.failed("第 " + index + " 手「" + token + "」失败：" + one.message,
+                        one.move, index, token);
+            }
+            if (!isSideSwap(token)) {
+                break;   // 预演到第一手真实着法就够了，后面的失败按「保留前缀」处理
+            }
         }
         if (fromInitialPosition) {
             board.setupInitialPosition();
@@ -332,6 +412,36 @@ public final class ChineseNotation {
         }
         notation.append(direction).append(digitChar(side, number));
         return notation.toString();
+    }
+
+    /**
+     * 正式棋谱用的记谱：只有「行棋方真正走得成的一着」才返回文本，否则返回 {@code null}。
+     *
+     * <p>与 {@link #toNotation} 的唯一区别是多一道闸门：先要求这一步是行棋方的合法着法
+     * （{@link XiangqiRules#isValidMove}），再生成四字谱。自由摆棋里把红车拖过己方兵、
+     * 把车拖成拐弯走法这类动作只是编辑局面，拿不到记谱，因此不会写进可重演的棋谱。
+     * 显示（复盘、预测、局面说明）仍用 {@link #toNotation}，摆出来的任何走法都能标注。
+     *
+     * @return 正式记谱；棋盘为空、起点不是行棋方的子、这一步不合法，
+     *         或四字谱根本无法表示时返回 {@code null}
+     */
+    public static String toRecordedNotation(XiangqiBoard board, int fromRow, int fromCol,
+                                            int toRow, int toCol) {
+        if (board == null
+                || fromRow < 0 || fromRow >= board.rows()
+                || toRow < 0 || toRow >= board.rows()
+                || fromCol < 0 || fromCol >= board.cols()
+                || toCol < 0 || toCol >= board.cols()) {
+            return null;
+        }
+        Piece moving = board.get(fromRow, fromCol);
+        if (moving == null || moving.kind() != board.sideToMove()) {
+            return null;
+        }
+        if (!XiangqiRules.isValidMove(board, fromRow, fromCol, toRow, toCol)) {
+            return null;
+        }
+        return toNotation(board, fromRow, fromCol, toRow, toCol);
     }
 
     // ---------------------------------------------------------------- 解析内部实现
@@ -622,21 +732,41 @@ public final class ChineseNotation {
 
     // ---------------------------------------------------------------- 文本切分
 
-    /** 去掉括号注释后按空白与中文标点切分，并剔除回合号。 */
+    /** 去掉括号注释后按空白与中文标点切分，并剔除回合号；明确标记的换边变成 {@link #SIDE_SWAP}。 */
     private static List<String> tokenize(String transcript) {
         List<String> tokens = new ArrayList<>();
         if (transcript == null) {
             return tokens;
         }
-        String text = stripComments(transcript);
+        String text = stripComments(markSideSwaps(transcript));
         for (String raw : text.split("[\\s，,、；;]+")) {
             String token = normalize(raw);
+            if (SWAP_SENTINEL.equals(raw) || isSideSwap(token)) {
+                // 明确标记的换边（括号写法被换成了占位符；裸写的「换边 / 换手」同样算）
+                tokens.add(SIDE_SWAP);
+                continue;
+            }
             if (token.isEmpty() || isMoveNumber(token)) {
                 continue;
             }
             tokens.add(token);
         }
         return tokens;
+    }
+
+    /**
+     * 把「括号里恰好是换边词」的括号组换成占位符，其余括号留给 {@link #stripComments} 当注释。
+     *
+     * <p>占位符两侧补空格，使它总能被切成独立 token，不会和相邻的着法粘在一起。
+     */
+    private static String markSideSwaps(String text) {
+        String result = text;
+        for (String[] group : COMMENT_GROUPS) {
+            result = result.replaceAll(
+                    group[0] + "[\\s\\u3000]*(?:" + SIDE_SWAP_WORD + ")[\\s\\u3000]*" + group[1],
+                    " " + SWAP_SENTINEL + " ");
+        }
+        return result;
     }
 
     /** 去掉 （…）、(…)、【…】、[…] 这类注释；注释里允许有空白与换行。 */

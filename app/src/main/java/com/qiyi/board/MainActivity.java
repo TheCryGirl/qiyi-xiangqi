@@ -962,8 +962,11 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         tapToRow = toRow;
         tapToCol = toCol;
         tappedMove = PvTrail.protocolMove(BoardKind.XIANGQI, fromRow, fromCol, toRow, toCol);
-        // 走子前生成记谱：落子后盘面已变，起点就没有棋子了
-        pendingNotation = ChineseNotation.toNotation(xiangqi, fromRow, fromCol, toRow, toCol);
+        // 走子前生成记谱：落子后盘面已变，起点就没有棋子了。
+        // 只有「行棋方的合法着法」才拿得到记谱 —— 自由摆棋里拖子越过己方棋子（如红车越兵）
+        // 是编辑局面，不是可重演的着法，不能写进正式棋谱。
+        pendingNotation = ChineseNotation.toRecordedNotation(xiangqi, fromRow, fromCol,
+                toRow, toCol);
     }
 
     /** 丢掉「这一击可能的一步棋」，避免撤销/换边之后再被当成一步着法。 */
@@ -1019,9 +1022,12 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         }
         Piece moved = board.get(toRow, toCol);
         if (moved != null && moved.kind() == side) {
-            if (notation != null) {
-                moveLog.add(notation);
+            if (notation == null) {
+                // 没有正式记谱：这一击是自由摆棋里的编辑（越子、拐弯、摆出来的局面），
+                // 不是可重演的着法 —— 返回 null 让记录随盘面一起作废，别伪造一步棋。
+                return null;
             }
+            moveLog.add(notation);
             return appliedMove;
         }
         return null;
@@ -1208,7 +1214,8 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         if (currentKind == BoardKind.XIANGQI) {
             board.setSideToMove(board.sideToMove() == Piece.Kind.RED
                     ? Piece.Kind.BLACK : Piece.Kind.RED);
-            moveLog.add("（换边）");
+            // 换边是一次可重演的事件：写进棋谱，撤销/恢复才与记录一一对应
+            moveLog.add(ChineseNotation.SIDE_SWAP);
         } else {
             board.setSideToMove(board.sideToMove() == Piece.Kind.BLACK
                     ? Piece.Kind.WHITE : Piece.Kind.BLACK);
@@ -1947,8 +1954,8 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         });
         container.addView(notationBtn, fullWidth());
         TextView notationHint = new TextView(dialogContext);
-        notationHint.setText("可输入单步（如 马三进四）直接走子；也可粘贴整段棋谱，"
-                + "从标准开局还原或接在当前局面之后。");
+        notationHint.setText("可输入单步（如 马三进四）直接走子，摆棋时写（换边）换行棋方；"
+                + "也可粘贴整段棋谱，从标准开局还原或接在当前局面之后。黑先的棋谱开头写（换边）。");
         notationHint.setTextColor(getResources().getColor(R.color.cream_text, getTheme()));
         notationHint.setTextSize(12f);
         container.addView(notationHint, fullWidth());
@@ -2128,6 +2135,11 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         Button move = settingsButton("走这一步");
         move.setOnClickListener(v -> {
             String text = single.getText().toString().trim();
+            // 换边只属于摆棋编辑：对局中直接翻行棋方会造出不可信的棋谱，先拒绝
+            if (ChineseNotation.isSideSwap(text) && !allowBoardEditing()) {
+                showNotationError("换边只用于摆棋（自由编辑）：对局中请直接走子");
+                return;
+            }
             ChineseNotation.Result result = ChineseNotation.apply(xiangqi, text);
             if (!result.ok) {
                 showNotationError(result.message);
@@ -2138,6 +2150,12 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
             clearTapCandidate();
             clearBoardSelection();
             ChineseNotation.Move played = result.move;
+            if (played == null) {
+                // 换边事件：只换行棋方、不动棋子，按「编辑后刷新」收尾，刚写下的记录要留着
+                refreshAfterNotation();
+                toast("已换边");
+                return;
+            }
             finishBoardChange(PvTrail.protocolMove(BoardKind.XIANGQI, played.fromRow,
                     played.fromCol, played.toRow, played.toCol));
             toast("已走：" + text);
