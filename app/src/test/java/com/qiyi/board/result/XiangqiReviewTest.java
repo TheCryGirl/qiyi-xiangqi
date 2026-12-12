@@ -35,6 +35,26 @@ public class XiangqiReviewTest {
         assertFalse(board.canUndo());
     }
 
+    @Test public void invalidSameSideContinuationIsNotReinterpretedAsOpponentMove() {
+        board.setupInitialPosition();
+        line(1, "h2e2", "h0g2");
+        assertEquals("—", XiangqiReview.of(board, pick, PickText.State.PROGRESS).continuation);
+    }
+
+    private String panel(PickText.State state) {
+        return PickText.panel(pick, BoardKind.XIANGQI, 10, 9, state, PickText.boardLabels(BoardKind.XIANGQI));
+    }
+
+    @Test public void singleCandidateShowsEntireLineWhileSearchingStoppedAndFinished() {
+        line(1, "h2e2", "h9g7", "h0g2", "i9h9", "i0h0");
+        String pv = "首选 PV：h2e2 h9g7 h0g2 i9h9 i0h0";
+        assertTrue(panel(PickText.State.PROGRESS).contains(pv));
+        assertTrue(panel(PickText.State.STOPPED).contains(pv));
+        pick.merge(EngineResult.builder(7).bestMove("h2e2").finalResult(true).build());
+        pick.markFinished();
+        assertTrue(panel(PickText.State.FINISHED).contains(pv));
+    }
+
     @Test public void noLegalFinalClearsEvenPreviouslyReportedArrows() {
         board.setupInitialPosition();
         line(1, "h2e2");
@@ -42,6 +62,7 @@ public class XiangqiReviewTest {
         pick.merge(EngineResult.builder(7).bestMove("(none)").finalResult(true).build());
         pick.markFinished();
         assertTrue(XiangqiReview.of(board, pick, PickText.State.FINISHED).ranks.isEmpty());
+        assertEquals("最终：引擎没有给出合法着法（结束行为 (none)），也没有深度、分值与 PV", panel(PickText.State.FINISHED));
         assertTrue(PickText.arrows(pick, PickText.State.FINISHED, BoardKind.XIANGQI, 10, 9).isEmpty());
     }
 
@@ -52,6 +73,8 @@ public class XiangqiReviewTest {
         pick.markFinished();
         XiangqiReview review = XiangqiReview.of(board, pick, PickText.State.FINISHED);
         assertEquals("炮八平五", review.move);
+        assertTrue(panel(PickText.State.FINISHED).contains("历史 PV（非最终着法）：h2e2 h9g7"));
+        assertFalse(panel(PickText.State.FINISHED).contains("首选 PV："));
         assertEquals("—", review.score);
         assertEquals("—", review.continuation);
         assertEquals("—", review.depth);

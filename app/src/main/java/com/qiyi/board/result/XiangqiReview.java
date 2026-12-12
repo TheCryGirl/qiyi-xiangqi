@@ -5,6 +5,7 @@ import com.qiyi.board.model.BoardKind;
 import com.qiyi.board.model.ChineseNotation;
 import com.qiyi.board.model.Piece;
 import com.qiyi.board.model.XiangqiBoard;
+import com.qiyi.board.model.XiangqiRules;
 
 import java.util.List;
 
@@ -65,10 +66,18 @@ public final class XiangqiReview {
         copy.replacePosition(cells, root.sideToMove());
         StringBuilder tail = new StringBuilder();
         for (int i = 0; i < Math.min(3, pv.size()); i++) {
-            String text = notation(copy, pv.get(i));
-            if (!ChineseNotation.apply(copy, text).ok) break;
+            // 直接走协议坐标，避免把中文着法反向解析成另一方的同名棋子。
+            int[] m = PickText.parse(BoardKind.XIANGQI, pv.get(i), copy.rows(), copy.cols());
+            if (m == null) break;
+            Piece piece = copy.get(m[0], m[1]);
+            if (piece == null || piece.kind() != copy.sideToMove()
+                    || !XiangqiRules.isValidMove(copy, m[0], m[1], m[2], m[3])) break;
             if (i > 1) tail.append("  ");
-            if (i > 0) tail.append(text);
+            if (i > 0) tail.append(notation(copy, pv.get(i)));
+            if (i == 2 || i + 1 == pv.size()) break;
+            copy.set(m[0], m[1], null);
+            copy.set(m[2], m[3], piece);
+            copy.setSideToMove(piece.kind() == Piece.Kind.RED ? Piece.Kind.BLACK : Piece.Kind.RED);
         }
         return tail.toString();
     }

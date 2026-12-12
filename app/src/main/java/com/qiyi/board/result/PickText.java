@@ -276,6 +276,12 @@ public final class PickText {
     public static String panel(SearchPick pick, BoardKind kind, int rows, int cols,
                                State state, Labeler labeler) {
         StringBuilder sb = new StringBuilder(head(pick, kind, rows, cols, state, labeler));
+        if (state == State.FINISHED && pick.finalWasNoLegalMove()) return sb.toString();
+        if (kind == BoardKind.XIANGQI && pick.firstPvMove() != null) {
+            boolean historical = state == State.FINISHED && !pick.finalMatchesPvFirst();
+            sb.append(historical ? "\n历史 PV（非最终着法）：" : "\n首选 PV：")
+                    .append(String.join(" ", pick.candidate(1).principalVariation()));
+        }
         if (!pick.isEmpty()) {
             for (Integer index : pick.indices()) {
                 if (index == 1) {

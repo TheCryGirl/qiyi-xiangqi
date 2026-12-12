@@ -216,6 +216,12 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         arrows.setListener(set -> boardView.invalidate());
 
         applyEdgeToEdgeInsets();
+        findViewById(R.id.table_scroll).addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            if ((r - l != oldR - oldL || b - t != oldB - oldT)
+                    && findViewById(R.id.scroll_result).getVisibility() == View.VISIBLE) {
+                resizeBoardFrame(true);
+            }
+        });
 
         findViewById(R.id.btn_undo).setOnClickListener(v -> onUndo());
         findViewById(R.id.btn_flip).setOnClickListener(v -> boardView.setFlipped(!boardView.isFlipped()));
@@ -286,7 +292,12 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         soft = getColor(dark ? R.color.night_soft : R.color.day_soft);
         onAccent = getColor(dark ? R.color.night_table : R.color.day_card);
         View root = findViewById(R.id.root_layout);
-        root.setBackgroundColor(getColor(dark ? R.color.night_table : R.color.day_table));
+        int table = getColor(dark ? R.color.night_table : R.color.day_table);
+        root.setBackgroundColor(table);
+        if (android.os.Build.VERSION.SDK_INT < 35) {
+            getWindow().setStatusBarColor(table);
+            getWindow().setNavigationBarColor(table);
+        }
         androidx.core.view.WindowInsetsControllerCompat bars =
                 androidx.core.view.WindowCompat.getInsetsController(getWindow(), root);
         bars.setAppearanceLightStatusBars(!dark);
@@ -1684,16 +1695,23 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         boardView.setReviewMode(!visible);
         scroll.setVisibility(visible ? View.GONE : View.VISIBLE);
         nextText.setVisibility(visible ? View.VISIBLE : View.GONE);
-        // 全部明细共用外层滚动；长 PV 不能挤掉棋盘，短 PV 也不拉伸它。
+        resizeBoardFrame(!visible);
+        ((Button) findViewById(R.id.btn_toggle_result))
+                .setText(visible ? R.string.expand : R.string.collapse);
+    }
+
+    private void resizeBoardFrame(boolean expanded) {
+        // 长 PV 不挤压棋盘；分屏或安全区变化后以实际可用视口为准。
         View viewport = findViewById(R.id.table_scroll);
         View frame = findViewById(R.id.board_frame);
         LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) frame.getLayoutParams();
-        params.height = visible ? dp(180) : Math.max(dp(180),
-                Math.min(Math.round(viewport.getWidth() * 0.975f), viewport.getHeight() - dp(310)));
-        params.weight = visible ? 1f : 0f;
+        int height = expanded ? Math.max(dp(180),
+                Math.min(Math.round(viewport.getWidth() * 0.975f), viewport.getHeight() - dp(310))) : dp(180);
+        float weight = expanded ? 0f : 1f;
+        if (params.height == height && params.weight == weight) return;
+        params.height = height;
+        params.weight = weight;
         frame.setLayoutParams(params);
-        ((Button) findViewById(R.id.btn_toggle_result))
-                .setText(visible ? R.string.expand : R.string.collapse);
     }
 
     /** 桌面唯一的主操作按钮：不搜索时「分析」，搜索中变成「停止」。 */
