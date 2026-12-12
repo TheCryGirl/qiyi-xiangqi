@@ -160,6 +160,7 @@ foreach ($mode in 'day','night') {
 $details = Get-MethodBody $main 'private void toggleResultPanel()'
 Check 'Review shrinks same board' ($details.Contains('boardView.setReviewMode(') -and $details -notmatch 'startSearch|stopRunningSearch|setBoard\(') 'no session reset'
 Check 'Distinct follow and single search' ($main.Contains('continuous && isRuleBased()') -and $main.Contains('R.id.btn_follow')) 'only explicit follow'
+Check 'No nested vertical scrolling' ($layout.SelectNodes('//ScrollView//ScrollView').Count -eq 0) 'single vertical gesture owner'
 Check 'Daily default' ($layout.OuterXml -match 'id/scroll_result[^>]+visibility="gone"') 'collapsed on launch'
 Check 'Theme persists in place' ($main.Contains('putBoolean("dark"') -and !$main.Contains('recreate(')) 'same activity'
 $replay = Get-MethodBody $main 'private void replayNotation('

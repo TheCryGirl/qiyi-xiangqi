@@ -1684,7 +1684,14 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         boardView.setReviewMode(!visible);
         scroll.setVisibility(visible ? View.GONE : View.VISIBLE);
         nextText.setVisibility(visible ? View.VISIBLE : View.GONE);
-        scroll.scrollTo(0, 0);
+        // 全部明细共用外层滚动；长 PV 不能挤掉棋盘，短 PV 也不拉伸它。
+        View viewport = findViewById(R.id.table_scroll);
+        View frame = findViewById(R.id.board_frame);
+        LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) frame.getLayoutParams();
+        params.height = visible ? dp(180) : Math.max(dp(180),
+                Math.min(Math.round(viewport.getWidth() * 0.975f), viewport.getHeight() - dp(310)));
+        params.weight = visible ? 1f : 0f;
+        frame.setLayoutParams(params);
         ((Button) findViewById(R.id.btn_toggle_result))
                 .setText(visible ? R.string.expand : R.string.collapse);
     }

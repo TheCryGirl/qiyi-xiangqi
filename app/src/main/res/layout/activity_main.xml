@@ -5,7 +5,7 @@
     android:background="@color/day_table">
 
     <!-- 小屏 / 大字时棋桌可以滚动，主操作不随棋桌离屏。 -->
-    <ScrollView android:layout_width="match_parent" android:layout_height="0dp"
+    <ScrollView android:id="@+id/table_scroll" android:layout_width="match_parent" android:layout_height="0dp"
         android:layout_weight="1" android:fillViewport="true" android:scrollbars="none">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="vertical">
@@ -91,11 +91,11 @@
                 android:textStyle="bold" android:textSize="19sp" />
             <TextView android:id="@+id/text_next" android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:layout_marginTop="7dp" android:textSize="13sp" />
-            <ScrollView android:id="@+id/scroll_result" android:layout_width="match_parent" android:layout_height="122dp"
-                android:visibility="gone" android:nestedScrollingEnabled="true">
+            <FrameLayout android:id="@+id/scroll_result" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:visibility="gone">
                 <TextView android:id="@+id/text_result" android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:textIsSelectable="true" android:lineSpacingExtra="7dp" android:textSize="13sp" />
-            </ScrollView>
+            </FrameLayout>
         </LinearLayout>
     </LinearLayout>
     </ScrollView>
