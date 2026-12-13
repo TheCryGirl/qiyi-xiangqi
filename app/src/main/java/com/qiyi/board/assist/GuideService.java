@@ -228,21 +228,23 @@ public final class GuideService extends Service {
             if(!reading || current!=generation)return;
             if(template!=null){
                 String cells=template.read(pixels,w,h);
-                deliver(current,cells,template.blackBottom(),template.corners());
+                deliver(current,cells,template.blackBottom(),template.corners(),
+                        cells==null?"模板匹配不稳定，请确认皮肤、方向和网格位置。":null);
             }else{
                 BoardReader.Result r=BoardReader.read(pixels,w,h,null);
-                deliver(current,r.located && r.oriented && r.unknown()==0?r.cells:null,r.blackBottom,r.corners);
+                String problem=r.problem();
+                deliver(current,problem==null?r.cells:null,r.blackBottom,r.corners,problem);
             }
         }catch(RuntimeException | OutOfMemoryError e){if(!closed)main.post(()->end("采集画面异常，已停止"));}
         finally{if(pixels!=null)Arrays.fill(pixels,0);}
     }
-    private void deliver(long current,String cells,boolean flipped,float[] corners){
+    private void deliver(long current,String cells,boolean flipped,float[] corners,String problem){
         float[] bounds=FramePixels.scale(corners,frame.x,frame.y,screenSize.x,screenSize.y);
         main.post(()->{
             if(closed || !reading || generation!=current)return;
             try {
                 main.removeCallbacks(confirmStill);
-                if(cells==null)coach.missing(); else coach.frame(cells,flipped,bounds);
+                if(cells==null)coach.missing(problem); else coach.frame(cells,flipped,bounds);
                 if(coach.paused())suspend(true);
                 else if(coach.needsConfirmation())main.postDelayed(confirmStill,600);
             }catch(RuntimeException e){end("局面处理异常，已停止");}

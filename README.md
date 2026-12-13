@@ -15,7 +15,11 @@
 
 ## 版本
 
-当前源码对应 **3.1.0**（`versionCode 10`），包名 `com.qiyi.xiangqi`，minSdk 29 / targetSdk 35，仅 arm64-v8a。
+当前源码对应 **3.2.0**（`versionCode 11`），包名 `com.qiyi.xiangqi`，minSdk 29 / targetSdk 35，仅 arm64-v8a。
+
+## 3.2 混合识别
+
+圆形木色棋子用于拟合棋盘，石盘线条和手动校准网格用于辅助。棋子上浮时调整取样中心和尺度，将军光圈不等于抬起。实时追踪遇到临时错帧会先撤箭，保留最近的合法局面，重新取得连续两帧一致的原盘或合法一步后恢复，连续异常达到阈值时暂停。轻点状态球展开多行原因。无法区分真人与人机，限允许提示的环境。第四张黑车回归样本在本地通过 `testtools/check-samples.ps1 -Opening … -Selection … -Endgame … -LiftedRook …` 验证，不随源码与安装包分发。详见[识别设计](docs/superpowers/specs/2026-12-13-xiangqi-320-design.md)。
 
 ## 3.1 识屏指路（试用）
 
@@ -29,7 +33,7 @@
 
 ## 试用包
 
-3.0.0 与 3.1.0 为本地开发试用包，未发布到 GitHub。源码树不包含 APK、Pikafish 二进制和权重。旧版 Release [`v2.1.0`](https://github.com/TheCryGirl/qiyi-xiangqi/releases/tag/v2.1.0) 是上版调试签名包。**NNUE 权重的再分发授权未确认**，详见 [NOTICE.md](NOTICE.md)。Release `v1.1.0` 对应 1.x。
+3.0.0、3.1.0 与 3.2.0 为本地开发试用包，未发布到 GitHub。源码树不包含 APK、Pikafish 二进制和权重。旧版 Release [`v2.1.0`](https://github.com/TheCryGirl/qiyi-xiangqi/releases/tag/v2.1.0) 是上版调试签名包。**NNUE 权重的再分发授权未确认**，详见 [NOTICE.md](NOTICE.md)。Release `v1.1.0` 对应 1.x。
 
 2.1.0 支持整谱以“（换边）”开头表示黑先，规则对局接续禁止换边。仅当标准重演和存档完全一致时恢复历史，无法核实的局部记录单独提示。
 

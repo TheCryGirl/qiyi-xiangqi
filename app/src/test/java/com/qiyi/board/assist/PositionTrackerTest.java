@@ -199,4 +199,161 @@ public class PositionTrackerTest {
         assertEquals(PAUSED, tracker.accept(START, false, new float[]{0, 0, Float.NaN, 900}));
         assertNull(tracker.game());
     }
+
+    private PositionTracker.Observation look(String cells) {
+        return tracker.observe(cells, false, GRID);
+    }
+
+    @Test public void observeToleratesIllegalFramesAndResumesFromTheConfirmedBoard() {
+        assertEquals(UNSTABLE, look(START).state);
+        assertEquals(MY_TURN, look(START).state);
+        String misread = START.replaceFirst("r", "p");
+        PositionTracker.Observation first = look(misread);
+        PositionTracker.Observation second = look(misread);
+        assertEquals(UNSTABLE, first.state);
+        assertEquals(UNSTABLE, second.state);
+        assertTrue(second.anomalies > first.anomalies);
+        assertTrue(tracker.reason().isEmpty());
+        assertEquals(Fen.initialFen(), tracker.game().fen());
+        assertTrue(tracker.game().protocolMoves().isEmpty());
+        assertEquals(UNSTABLE, look(START).state);
+        PositionTracker.Observation back = look(START);
+        assertEquals(MY_TURN, back.state);
+        assertEquals(0, back.anomalies);
+    }
+
+    @Test public void observeCommitsOnlyAConfirmedSingleLegalStep() {
+        look(START);
+        assertEquals(MY_TURN, look(START).state);
+        assertEquals(UNSTABLE, look(RED_OUT).state);
+        PositionTracker.Observation committed = look(RED_OUT);
+        assertEquals(WAITING, committed.state);
+        assertEquals(0, committed.anomalies);
+        assertEquals(Collections.singletonList("b0c2"), tracker.game().protocolMoves());
+        assertEquals(BLACK, tracker.game().board().sideToMove());
+    }
+
+    @Test public void observePausesAfterEightConsecutiveAnomaliesAndKeepsTheGame() {
+        look(START);
+        look(START);
+        String first = START.replaceFirst("r", "p");
+        String second = START.replaceFirst("n", "b");
+        PositionTracker.Observation last = null;
+        for (int i = 0; i < 8; i++) {
+            last = look(i % 2 == 0 ? first : second);
+            if (i < 7) assertEquals(UNSTABLE, last.state);
+        }
+        assertEquals(PAUSED, last.state);
+        assertFalse(tracker.reason().isEmpty());
+        assertEquals(PAUSED, look(START).state);
+        assertEquals(Fen.initialFen(), tracker.game().fen());
+    }
+
+    @Test public void observeStillPausesImmediatelyOnFlipOrLargeShift() {
+        look(START);
+        look(START);
+        assertEquals(PAUSED, tracker.observe(START, true, GRID).state);
+        assertTrue(tracker.reason().contains("翻转"));
+        tracker.reset(RED, null);
+        look(START);
+        look(START);
+        float[] far = {400, 900, 1500, 2200};
+        assertEquals(PAUSED, tracker.observe(START, false, far).state);
+        assertTrue(tracker.reason().contains("位置变化"));
+    }
+
+    @Test public void observeMissingToleratesBriefLossWithoutLosingHistory() {
+        look(START);
+        look(START);
+        assertEquals(UNSTABLE, tracker.observeMissing().state);
+        assertEquals(UNSTABLE, tracker.observeMissing().state);
+        assertTrue(tracker.reason().isEmpty());
+        assertEquals(Fen.initialFen(), tracker.game().fen());
+        assertEquals(UNSTABLE, look(START).state);
+        assertEquals(MY_TURN, look(START).state);
+    }
+
+    @Test public void observeWaitsForAStableOpeningAndToleratesBadFirstReadings() {
+        String invalid = START.replace('K', '?');
+        assertEquals(UNSTABLE, look(invalid).state);
+        assertEquals(UNSTABLE, look(invalid).state);
+        assertTrue(tracker.reason().isEmpty());
+        assertNull(tracker.game());
+        assertEquals(UNSTABLE, look(START).state);
+        assertEquals(MY_TURN, look(START).state);
+        assertEquals(Fen.initialFen(), tracker.game().fen());
+    }
+
+    @Test public void observeKeepsWaitingWhenTheBoardIsStillMissing() {
+        PositionTracker.Observation waiting = tracker.observeMissing();
+        assertEquals(UNSTABLE, waiting.state);
+        assertTrue(waiting.detail.contains("等待"));
+        assertTrue(waiting.missing);
+        assertTrue(tracker.reason().isEmpty());
+        assertNull(tracker.game());
+    }
+
+    @Test public void invalidOpeningReasonIncludesTheSpecificPieceCount(){
+        String sixth=START.replaceFirst("r", "p");
+        for(int i=0;i<9;i++)look(sixth);
+        assertTrue(tracker.reason(),tracker.reason().contains("6"));
+        assertTrue(tracker.reason(),tracker.reason().contains("卒"));
+        assertNull(tracker.game());
+    }
+
+    @Test public void observeLimitReasonCarriesTheLastSpecificAnomaly() {
+        look(START);
+        look(START);
+        String misread = START.replaceFirst("r", "p");
+        for (int i = 0; i < 8; i++) look(misread);
+        assertTrue(tracker.reason(), tracker.reason().contains("连续 8 帧"));
+        assertTrue(tracker.reason(), tracker.reason().contains("唯一合法一步"));
+        assertEquals(PAUSED, look(START).state);
+    }
+
+    @Test public void observeMissingCarriesTheRecognitionProblem() {
+        look(START);
+        look(START);
+        PositionTracker.Observation first = tracker.observeMissing("方向不确定");
+        assertEquals(UNSTABLE, first.state);
+        assertTrue(first.missing);
+        assertTrue(first.detail.contains("方向不确定"));
+        for (int i = 0; i < 7; i++) tracker.observeMissing("方向不确定");
+        assertTrue(tracker.reason(), tracker.reason().contains("方向不确定"));
+        assertTrue(tracker.reason(), tracker.reason().contains("连续 8 帧"));
+    }
+
+    @Test public void observeSevenAnomaliesThenTheConfirmedBoardDoesNotLockOnTheFirstFrame() {
+        look(START);
+        look(START);
+        for (int i = 0; i < 7; i++) tracker.observeMissing();
+        assertTrue(tracker.reason().isEmpty());
+        PositionTracker.Observation back = look(START);
+        assertEquals(UNSTABLE, back.state);
+        assertEquals(0, back.anomalies);
+        assertTrue(tracker.reason().isEmpty());
+        assertEquals(MY_TURN, look(START).state);
+    }
+
+    @Test public void observeFirstFrameOfALegalStepResetsAnomaliesWithoutCommitting() {
+        look(START);
+        look(START);
+        for (int i = 0; i < 7; i++) tracker.observeMissing();
+        PositionTracker.Observation first = look(RED_OUT);
+        assertEquals(UNSTABLE, first.state);
+        assertEquals(0, first.anomalies);
+        assertTrue(tracker.game().protocolMoves().isEmpty());
+        assertTrue(tracker.reason().isEmpty());
+        assertEquals(WAITING, look(RED_OUT).state);
+        assertEquals(Collections.singletonList("b0c2"), tracker.game().protocolMoves());
+    }
+
+    @Test public void observeMissingKeepsProblemPunctuationInTheLimitReason() {
+        look(START);
+        look(START);
+        String problem = "未定位到棋盘，共 3 格。";
+        for (int i = 0; i < 8; i++) tracker.observeMissing(problem);
+        assertTrue(tracker.reason(), tracker.reason().contains(problem));
+        assertTrue(tracker.reason(), tracker.reason().contains("连续 8 帧"));
+    }
 }

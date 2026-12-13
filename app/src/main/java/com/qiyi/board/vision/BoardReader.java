@@ -22,6 +22,15 @@ public final class BoardReader {
                     && ((k < 27 && r >= 63) || (r < 27 && k >= 63));
             blackBottom = oriented && k > r;
         }
+        /** Coordinates for a human reading the picture, not canonical FEN coordinates. */
+        public String problem() {
+            if (!located) return "没有找到完整棋盘，请检查遮挡或校准网格";
+            if (!oriented) return "将帅位置不清，无法确定棋盘朝向";
+            for (int i=0;i<uncertain.length;i++) if (uncertain[i]) {
+                return "从左上数第 "+(i/9+1)+" 行第 "+(i%9+1)+" 列存疑，共 "+unknown()+" 格";
+            }
+            return null;
+        }
         public int unknown() {
             int count = 0;
             for (boolean b : uncertain) if (b) count++;
@@ -107,7 +116,19 @@ public final class BoardReader {
     }
 
     private Result scan(float[] manual) {
-        float[] c=manual==null?locate():manual.clone();
+        DiscLocator discs=new DiscLocator(pixels,width,height);
+        if(manual!=null)return scanGrid(manual.clone(),discs);
+        float[] fitted=discs.grid();
+        Result primary=fitted==null?null:scanGrid(fitted,discs);
+        if(primary!=null && primary.problem()==null)return primary;
+        float[] lines=locate();
+        if(lines==null && primary!=null)return primary;
+        Result fallback=scanGrid(lines,discs);
+        if(primary==null || fallback.problem()==null)return fallback;
+        return primary;
+    }
+
+    private Result scanGrid(float[] c,DiscLocator discs) {
         boolean[] uncertain=new boolean[90];
         if(c==null) {
             float side=Math.min(width*.86f,height*.78f);
@@ -121,13 +142,30 @@ public final class BoardReader {
         char[] cells=new char[90]; int found=0;
         for(int i=0;i<90;i++) {
             if(Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
-            cells[i]=classify(c[0]+i%9*dx,c[1]+i/9*dy,dx,dy,uncertain,i);
+            float x=c[0]+i%9*dx,y=c[1]+i/9*dy;
+            DiscLocator.Face face=discs.at(x,y,dx,dy);
+            cells[i]=classify(x,y,dx,dy,uncertain,i,face);
+            if(uncertain[i] && face!=null && face.y>=y-dy*.16f){
+                // The contour can be asymmetric under highlights. Require agreement with an
+                // independent grid-centred read at the same confidence threshold.
+                uncertain[i]=false;
+                char other=classify(x,y,dx,dy,uncertain,i,null);
+                if(other!=cells[i])uncertain[i]=true;
+            }
             if(cells[i]!='.') found++;
         }
         return new Result(new String(cells),c,uncertain,found>=2 && found<=36);
     }
 
-    private char classify(float x,float y,float dx,float dy,boolean[] flags,int index) {
+    private char classify(float x,float y,float dx,float dy,boolean[] flags,int index,DiscLocator.Face face) {
+        if(face!=null){
+            // A check halo also grows the box, but unlike a selected disc it does not lift its centre.
+            boolean raised=face.y<y-dy*.16f;
+            x=face.x;
+            if(raised || face.diameter<dy*1.02f)y=face.y;
+            float scale=Math.min(1.19f,Math.max(1f,face.diameter/(dy*.90f)));
+            if(raised && scale>1.08f){dx*=scale;dy*=scale;}
+        }
         int tan=0, redInk=0, darkInk=0, sx=0, sy=0;
         for(int iy=-12;iy<=12;iy++) for(int ix=-12;ix<=12;ix++) {
             int p=pixel(x+ix*dx/25,y+iy*dy/25);

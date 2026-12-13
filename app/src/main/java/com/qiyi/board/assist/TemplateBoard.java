@@ -66,10 +66,20 @@ public final class TemplateBoard {
         }
         return score;
     }
+    private long minimumPieceCost(){
+        long min=Long.MAX_VALUE;
+        for(int j=0;j<labels.length();j++) if(labels.charAt(j)!='.')min=Math.min(min,cost[labels.charAt(j)]);
+        return min;
+    }
     private void comparePieces() {
+        // Keep enough margin for the runner-up confidence test. A worse candidate cannot win.
+        long limit=8500L*N*N*15/14+1;
         for(int j=0;j<90;j++) {
             int label=labels.charAt(j);
-            if(label!='.')cost[label]=Math.min(cost[label],distance(query,refs[j],cost[label]));
+            if(label=='.')continue;
+            long d=distance(query,refs[j],Math.min(limit,cost[label]));
+            if(d<cost[label])cost[label]=d;
+            limit=Math.min(limit,cost[label]+cost[label]/14+1);
         }
     }
     /** Null denotes a dubious frame, never an invented position. Use only on the vision thread. */
@@ -88,8 +98,20 @@ public final class TemplateBoard {
                 if(shift==0 && vertical==0)continue;
                 sample(rgb,i,shift*.035f,vertical*.035f,1,query);comparePieces();
             }
-            for(int shift=-1;shift<=1;shift++)for(int v=-7;v<=-3;v++){
-                sample(rgb,i,shift*.04f,v*.046f,1.16f,query);comparePieces();
+            // The template can come from the opposite viewpoint; perspective shifts the file
+            // by up to 0.08 cell. Refine both axes for lifted faces, not just their size.
+            if(minimumPieceCost()>N*N*3200L){
+                // Opposite ends of the same board can differ slightly in projected size.
+                for(float scale:new float[]{.96f,1.04f}){
+                    for(int u=-4;u<=4;u++)for(int v=-4;v<=4;v++){
+                        sample(rgb,i,u*.023f,v*.023f,scale,query);comparePieces();
+                    }
+                }
+            }
+            if(minimumPieceCost()>N*N*1400L){
+                for(int shift=-3;shift<=3;shift++)for(int v=-13;v<=-5;v++){
+                    sample(rgb,i,shift*.027f,v*.031f,1.16f,query);comparePieces();
+                }
             }
             long best=Long.MAX_VALUE,second=Long.MAX_VALUE;char found='.';
             for(char c=0;c<128;c++) {

@@ -9,12 +9,44 @@ import com.qiyi.board.vision.BoardReader;
 public final class PositionTracker {
     public enum State { UNSTABLE, MY_TURN, WAITING, PAUSED }
 
+    /** 实时层容错观察结果：状态、连续异常帧数、可读原因与是否属于“未识别到棋盘”。 */
+    public static final class Observation {
+        public final State state;
+        public final int anomalies;
+        public final String detail;
+        public final boolean missing;
+
+        Observation(State state, int anomalies, String detail, boolean missing) {
+            this.state = state;
+            this.anomalies = anomalies;
+            this.detail = detail;
+            this.missing = missing;
+        }
+    }
+
+    /** 提交/建局失败：完整说明进 detail，短原因进超限诊断，不靠标点截断。 */
+    private static final class Failure {
+        final String reason;
+        final String cause;
+
+        Failure(String reason, String cause) {
+            this.reason = reason;
+            this.cause = cause;
+        }
+    }
+
+    static final int MAX_ANOMALIES = 8;
+    private static final String MOVE_MISMATCH = "局面与当前行棋方的唯一合法一步不符";
+    private static final String CANNOT_CONFIRM = "局面无法确认";
+    private static final String SUSPECT = "画面短暂不一致";
+
     private Piece.Kind turn, player;
     private PracticeGame game;
     private String previous, confirmed;
     private boolean blackBottom, lost;
     private float[] anchor;
     private String reason;
+    private int anomalies;
 
     public PositionTracker(Piece.Kind initialTurn, Piece.Kind player) {
         reset(initialTurn, player);
@@ -32,6 +64,7 @@ public final class PositionTracker {
         anchor = null;
         lost = false;
         reason = "";
+        anomalies = 0;
     }
 
     /** cells 按屏幕顺序排列，corners 为棋盘左上、右下交叉点的 x、y。 */
@@ -53,31 +86,17 @@ public final class PositionTracker {
         }
         if (cells.equals(confirmed)) return turnState();
 
-        try {
-            if (game == null) {
-                game = new PracticeGame(Fen.encode(BoardReader.position(cells, blackBottom, turn)));
-                if (player == null) player = blackBottom ? Piece.Kind.BLACK : Piece.Kind.RED;
-            } else {
-                Piece.Kind next = turn == Piece.Kind.RED ? Piece.Kind.BLACK : Piece.Kind.RED;
-                String fen = Fen.encode(BoardReader.position(cells, blackBottom, next));
-                String move = game.singleStepTo(fen);
-                if (move == null || !game.play(move)) {
-                    return pause("局面与当前行棋方的合法一步不符，请重新同步");
-                }
-                turn = next;
-            }
-        } catch (IllegalArgumentException invalid) {
-            return pause("局面无法确认：" + invalid.getMessage());
-        }
+        Failure failure = game == null ? buildGame(cells, blackBottom) : submit(cells, blackBottom);
+        if (failure != null) return pause(failure.reason + "，请重新同步");
         confirmed = cells;
         return turnState();
     }
 
-    void discardPartial() { previous = null; lost = false; }
+    void discardPartial() { previous = null; lost = false; anomalies = 0; }
 
     /** No board has been acquired yet (e.g. switching away from the consent screen). */
     void awaitingFirstBoard() {
-        if (game == null) { previous = null; lost = false; }
+        if (game == null) { previous = null; lost = false; anomalies = 0; }
     }
 
     public State missing() {
@@ -86,6 +105,134 @@ public final class PositionTracker {
         if (lost) return pause("连续未识别到棋盘，请重新同步");
         lost = true;
         return State.UNSTABLE;
+    }
+
+    /**
+     * 实时层容错观察：方向或位置突变立即暂停；短暂不一致、暂时失焦与移动动画帧只累计异常，
+     * 保留已确认历史。重新核对到原盘或两帧一致的唯一合法一步才提交，从不猜测漏步，
+     * 也绝不在未确认局面上搜索。连续 {@value #MAX_ANOMALIES} 帧异常后暂停，并带上最后一帧的短原因。
+     */
+    public Observation observe(String cells, boolean blackBottom, float[] corners) {
+        if (!reason.isEmpty()) return new Observation(State.PAUSED, anomalies, reason, false);
+        if (cells == null || cells.length() != 90 || !validCorners(corners)) return lost(null);
+        if (game != null) {
+            if (this.blackBottom != blackBottom) return stop("棋盘方向已翻转，请重新同步", false);
+            if (moved(corners)) return stop("棋盘位置变化过大，请重新同步", false);
+        }
+        if (game == null) return firstBoard(cells, blackBottom, corners);
+        // 暂停/失焦后必须先用新的一帧重新配对，不能拿暂停前的候选直接复用。
+        if (!cells.equals(previous)) {
+            previous = cells;
+            lost = false;
+            if (cells.equals(confirmed)) {
+                // 回到已确认原盘：清零异常，但仍要下一帧确认后才恢复显示。
+                anomalies = 0;
+                return new Observation(State.UNSTABLE, 0, "已重新核对到原盘，等待下一帧确认。", false);
+            }
+            // 首帧就是可核实的合法后继时只记候选，不凭一帧提交，也不误触上限。
+            if (anomalies + 1 >= MAX_ANOMALIES && stepPossible(cells, blackBottom)) {
+                anomalies = 0;
+                return new Observation(State.UNSTABLE, 0, "已核对到合法着法，等待下一帧确认。", false);
+            }
+            return anomaly(SUSPECT, "画面短暂不一致，等待再次核对", false);
+        }
+        if (cells.equals(confirmed)) {
+            lost = false;
+            anomalies = 0;
+            return new Observation(turnState(), 0, "", false);
+        }
+        Failure failure = submit(cells, blackBottom);
+        if (failure != null) return anomaly(failure.reason, failure.cause, false);
+        confirmed = cells;
+        previous = cells;
+        lost = false;
+        anomalies = 0;
+        return new Observation(turnState(), 0, "", false);
+    }
+
+    /** 短暂失焦、切后台或缺帧：只累计异常，恢复原盘或唯一合法一步后自动继续。 */
+    public Observation observeMissing() { return observeMissing(null); }
+
+    /** problem 为视觉层给出的具体原因，如“未定位到棋盘”“方向不确定，共 3 格”。 */
+    public Observation observeMissing(String problem) {
+        if (!reason.isEmpty()) return new Observation(State.PAUSED, anomalies, reason, false);
+        return lost(problem);
+    }
+
+    private Observation firstBoard(String cells, boolean blackBottom, float[] corners) {
+        if (!cells.equals(previous) || this.blackBottom != blackBottom || moved(corners)) {
+            previous = cells;
+            this.blackBottom = blackBottom;
+            anchor = corners.clone();
+            return new Observation(State.UNSTABLE, anomalies, "正在确认开局，请保持棋盘完整可见。", false);
+        }
+        Failure failure = buildGame(cells, blackBottom);
+        if (failure != null) return anomaly(failure.reason, failure.cause, false);
+        confirmed = cells;
+        anomalies = 0;
+        return new Observation(turnState(), 0, "", false);
+    }
+
+    private Observation lost(String problem) {
+        previous = null;
+        lost = game != null;
+        String base = game == null ? "等待识别到完整棋盘" : "暂时未识别到棋盘";
+        String note = problem == null || problem.trim().isEmpty() ? "" : "（" + problem.trim() + "）";
+        if (game == null) {
+            return new Observation(State.UNSTABLE, anomalies, base + note + "。", true);
+        }
+        return anomaly(base + note + "。已保留已确认局面，恢复后自动继续。",
+                base + note, true);
+    }
+
+    /** 两帧确认后提交唯一合法一步；成功返回 null。严格与容错路径共用。 */
+    private Failure submit(String cells, boolean blackBottom) {
+        Piece.Kind next = turn == Piece.Kind.RED ? Piece.Kind.BLACK : Piece.Kind.RED;
+        try {
+            String fen = Fen.encode(BoardReader.position(cells, blackBottom, next));
+            String move = game.singleStepTo(fen);
+            if (move == null || !game.play(move)) {
+                return new Failure(MOVE_MISMATCH, "不是当前行棋方的唯一合法一步");
+            }
+            turn = next;
+            return null;
+        } catch (IllegalArgumentException invalid) {
+            return new Failure(CANNOT_CONFIRM + "：" + invalid.getMessage(), invalid.getMessage());
+        }
+    }
+
+    /** 由首帧建立对局；成功返回 null。严格与容错路径共用。 */
+    private Failure buildGame(String cells, boolean blackBottom) {
+        try {
+            game = new PracticeGame(Fen.encode(BoardReader.position(cells, blackBottom, turn)));
+            if (player == null) player = blackBottom ? Piece.Kind.BLACK : Piece.Kind.RED;
+            return null;
+        } catch (IllegalArgumentException invalid) {
+            return new Failure(CANNOT_CONFIRM + "：" + invalid.getMessage(), invalid.getMessage());
+        }
+    }
+
+    /** 只读核对：该帧是否是当前行棋方可核实的一步，不落子、不改历史。 */
+    private boolean stepPossible(String cells, boolean blackBottom) {
+        Piece.Kind next = turn == Piece.Kind.RED ? Piece.Kind.BLACK : Piece.Kind.RED;
+        try {
+            return game.singleStepTo(Fen.encode(BoardReader.position(cells, blackBottom, next))) != null;
+        } catch (IllegalArgumentException invalid) {
+            return false;
+        }
+    }
+
+    private Observation anomaly(String detail, String cause, boolean missing) {
+        anomalies++;
+        if (anomalies >= MAX_ANOMALIES) {
+            return stop("连续 " + MAX_ANOMALIES + " 帧异常（" + cause + "），请重新同步", missing);
+        }
+        return new Observation(State.UNSTABLE, anomalies, detail, missing);
+    }
+
+    private Observation stop(String message, boolean missing) {
+        reason = message;
+        return new Observation(State.PAUSED, anomalies, message, missing);
     }
 
     /** 尚未确认时为 null；调用方只读取历史或请求建议，走子由追踪器统一提交。 */

@@ -15,4 +15,8 @@ foreach($id in 'guide_start','guide_stop','guide_turn','guide_side','guide_conse
  if($node.Count -ne 1){throw "Missing $id"}
  if($id -eq 'guide_consent' -and $node[0].GetAttribute('checked',$ns) -eq 'true'){throw 'Must require explicit acknowledgement'}
 }
-'Guide consent, permission allowlist and private media projection: PASS'
+[xml]$detail=[IO.File]::ReadAllText("$main/res/layout/guide_detail.xml")
+$text=$detail.SelectSingleNode('//TextView')
+if(!$text -or $text.GetAttribute('singleLine',$ns) -eq 'true' -or $text.GetAttribute('ellipsize',$ns)){throw 'Diagnostic reason must not be truncated'}
+if($detail.DocumentElement.Name -ne 'ScrollView' -or $text.GetAttribute('id',$ns) -ne '@+id/guide_reason'){throw 'Long diagnostics must be scrollable'}
+'Guide consent, permission allowlist, multi-line diagnostics and private media projection: PASS'

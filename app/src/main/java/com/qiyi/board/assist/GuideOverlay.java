@@ -27,6 +27,7 @@ import android.view.WindowManager;
 import android.view.WindowManager.LayoutParams;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import com.qiyi.board.R;
 
 /** Main-thread only. The drawing surface never handles input; the small controls own their taps. */
 public final class GuideOverlay implements ScreenCoach.Display {
@@ -81,6 +82,13 @@ public final class GuideOverlay implements ScreenCoach.Display {
         controls.status(shortText, paused);
     }
 
+    @Override public void detail(String text) {
+        checkMain();
+        if(controls==null)return;
+        controls.reason.setText(text);
+        controls.detailScroll.scrollTo(0,0);
+    }
+
     @Override public void arrow(String uci, boolean blackBottom, float[] corners, boolean alternate) {
         checkMain();
         if (drawing == null || controls.paused) return;
@@ -129,7 +137,8 @@ public final class GuideOverlay implements ScreenCoach.Display {
 
     private final class Controls extends LinearLayout {
         final WindowManager.LayoutParams position;
-        private final TextView badge, pause;
+        private final TextView badge, pause, reason;
+        private final View detailScroll;
         private final LinearLayout menu;
         private final int slop;
         private final Rect frame = new Rect();
@@ -153,15 +162,28 @@ public final class GuideOverlay implements ScreenCoach.Display {
             background.setCornerRadius(dp(24));
             setBackground(background);
             badge = label("等待棋盘", 0xFF72F6DC, this::expandOrCollapse);
+            badge.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+            badge.setEllipsize(null);
+            badge.setHorizontallyScrolling(false);
+            badge.setMaxLines(2);
             addView(badge);
             menu = new LinearLayout(ui);
             menu.setOrientation(VERTICAL);
+            detailScroll=android.view.LayoutInflater.from(ui).inflate(R.layout.guide_detail,menu,false);
+            reason=detailScroll.findViewById(R.id.guide_reason);
+            menu.addView(detailScroll);
+            LinearLayout actions=new LinearLayout(ui);
             pause = label("暂停", 0xFFFFFFFF, toggle);
-            menu.addView(pause, MATCH_PARENT, WRAP_CONTENT);
-            menu.addView(label("校准 / 同步", 0xFFFFFFFF, resync), MATCH_PARENT, WRAP_CONTENT);
-            menu.addView(label("停止", 0xFFFFB69C, stop), MATCH_PARENT, WRAP_CONTENT);
+            TextView reset=label("同步", 0xFFFFFFFF, resync);
+            reset.setContentDescription("结束共享并返回校准和同步");
+            for(TextView item:new TextView[]{pause,reset,label("停止",0xFFFFB69C,stop)}){
+                item.setPadding(dp(3),0,dp(3),0);
+                item.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+                actions.addView(item,new LinearLayout.LayoutParams(0,dp(52),1));
+            }
+            menu.addView(actions,MATCH_PARENT,WRAP_CONTENT);
             menu.setVisibility(GONE);
-            addView(menu, dp(120), WRAP_CONTENT);
+            addView(menu,Math.min(dp(234),getResources().getDisplayMetrics().widthPixels-dp(24)),WRAP_CONTENT);
         }
 
         private int dp(int value) {

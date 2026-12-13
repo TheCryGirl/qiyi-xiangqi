@@ -17,11 +17,18 @@ public class ScreenCoachTest implements ScreenCoach.Display, EngineBridge {
     private int searches;
     private EngineCallback callback;
     private long id;
+    private final List<String> statuses=new ArrayList<>();
+    private String detail;
+    private int detailCalls;
     private final ScreenCoach coach=new ScreenCoach(this,new SearchSettings(),Runnable::run,this,Piece.Kind.RED,null,PracticeGame.Policy.BALANCED);
     public void clear(){arrow=null;}
-    public void status(String text,boolean paused){}
+    public void status(String text,boolean paused){statuses.add(text);}
+    public void detail(String text){detail=text;detailCalls++;}
     public void arrow(String move, boolean flip,float[] bounds, boolean alternate){arrow=move;}
     private void frame(String cells){coach.frame(cells,false,box);}
+    private String lastStatus(){return statuses.isEmpty()?"":statuses.get(statuses.size()-1);}
+    private static String blackRookAsPawn(String cells){return cells.replaceFirst("r","p");}
+    private static String blackHorseAsElephant(String cells){return cells.replaceFirst("n","b");}
     private void reply(String uci){ callback.onFinished(EngineResult.builder(id).finalResult(true).bestMove(uci).build(),false,null); }
     @Test public void clearsImmediatelyThenTracksActualMoveNotSuggestion(){
         frame(START);assertEquals(0,searches);frame(START);reply("b0c2");
@@ -64,6 +71,165 @@ public class ScreenCoachTest implements ScreenCoach.Display, EngineBridge {
     @Test public void badResultDoesNotTriggerInfiniteRetries(){
         frame(START);frame(START);reply("0000");frame(START);frame(START);
         assertTrue(coach.paused());assertEquals(1,searches);assertNull(arrow);
+    }
+    @Test public void twoMissesBeforeTheOpeningNeverLockTheSession(){
+        coach.missing();coach.missing();assertFalse(coach.paused());
+        frame(START);frame(START);assertFalse(coach.paused());assertEquals(1,searches);
+    }
+    @Test public void briefLossRetractsTheArrowThenRecoversTheSameBoard(){
+        frame(START);frame(START);reply("b0c2");assertEquals("b0c2",arrow);
+        coach.missing();coach.missing();
+        assertFalse(coach.paused());assertNull(arrow);
+        frame(START);frame(START);
+        assertFalse(coach.paused());assertEquals("b0c2",arrow);assertEquals(1,searches);
+    }
+    @Test public void twoStableMisreadingsDoNotPauseOrPolluteHistory(){
+        frame(START);frame(START);reply("b0c2");assertEquals("b0c2",arrow);
+        String misread=blackRookAsPawn(START);
+        frame(misread);frame(misread);
+        assertFalse(coach.paused());assertNull(arrow);
+        frame(START);frame(START);
+        assertFalse(coach.paused());assertEquals("b0c2",arrow);assertEquals(1,searches);
+    }
+    @Test public void misreadBeforeTheOnlyLegalStepKeepsTheTrackedGame(){
+        frame(START);frame(START);reply("b0c2");
+        frame(BOTH);frame(BOTH);
+        assertFalse(coach.paused());assertNull(arrow);
+        frame(RED);frame(RED);
+        assertFalse(coach.paused());assertEquals(1,searches);
+        frame(BOTH);frame(BOTH);
+        assertEquals(2,searches);
+        reply("b0c2");assertEquals("b0c2",arrow);
+    }
+    @Test public void selectionOnTheSameBoardKeepsTheArrow(){
+        frame(START);frame(START);reply("b0c2");
+        String shown=detail;
+        frame(START);frame(START);frame(START);
+        assertFalse(coach.paused());assertEquals("b0c2",arrow);assertEquals(1,searches);
+        assertEquals(shown,detail);
+    }
+    @Test public void repeatedInstabilityIsReportedOnlyOnce(){
+        frame(START);frame(START);reply("b0c2");
+        int statusesBefore=statuses.size(), detailsBefore=detailCalls;
+        coach.missing();coach.missing();coach.missing();
+        assertFalse(coach.paused());
+        assertEquals(statusesBefore+1,statuses.size());
+        assertEquals(detailsBefore+1,detailCalls);
+        assertEquals("重识别",lastStatus());
+    }
+    @Test public void persistentInstabilityPausesAfterEightFrames(){
+        frame(START);frame(START);reply("b0c2");
+        String first=blackRookAsPawn(START), second=blackHorseAsElephant(START);
+        for(int i=0;i<7;i++){frame(i%2==0?first:second);assertFalse(coach.paused());}
+        frame(first);
+        assertTrue(coach.paused());assertNull(arrow);assertEquals(1,searches);
+        assertTrue(coach.reason().contains("8"));
+        assertTrue(detail!=null && detail.contains("重新同步"));
+        assertTrue(lastStatus().length()<=4);
+    }
+    @Test public void flipPausesWithShortStatusAndChineseReason(){
+        frame(START);frame(START);
+        coach.frame(START,true,box);
+        assertTrue(coach.paused());
+        assertTrue(coach.reason().contains("翻转"));
+        assertTrue(detail!=null && detail.contains("翻转"));
+        assertTrue(lastStatus().length()<=4);
+        assertNull(arrow);
+    }
+    @Test public void largeDisplacementPausesWithChineseReason(){
+        frame(START);frame(START);
+        coach.frame(START,false,new float[]{400,900,1500,2200});
+        assertTrue(coach.paused());
+        assertTrue(coach.reason().contains("位置变化"));
+        assertTrue(detail!=null && detail.contains("位置变化"));
+    }
+    @Test public void manualPauseKeepsTheReportedReason(){
+        frame(START);frame(START);frame(blackRookAsPawn(START));
+        String reported=detail;
+        assertNotNull(reported);
+        coach.pause();
+        assertTrue(coach.paused());
+        assertEquals(reported,detail);
+        assertTrue(lastStatus().length()<=4);
+    }
+    @Test public void staleEngineResultAfterTheFailureLimitIsIgnored(){
+        frame(START);frame(START);
+        String first=blackRookAsPawn(START), second=blackHorseAsElephant(START);
+        for(int i=0;i<8;i++)frame(i%2==0?first:second);
+        assertTrue(coach.paused());assertNull(arrow);
+        reply("b0c2");
+        assertNull(arrow);assertEquals(1,searches);
+        frame(START);frame(START);
+        assertTrue(coach.paused());assertNull(arrow);
+    }
+    @Test public void animationFramesSuspendTheRoundUntilTheMoveSettles(){
+        frame(START);frame(START);reply("b0c2");
+        frame(BOTH);frame(RED);
+        assertFalse(coach.paused());assertNull(arrow);assertEquals(1,searches);
+        frame(RED);
+        assertFalse(coach.paused());assertEquals(1,searches);
+        frame(BOTH);frame(BOTH);
+        assertEquals(2,searches);
+        reply("b0c2");assertEquals("b0c2",arrow);
+    }
+    @Test public void missingReasonReachesTheMenuAndTheLimit(){
+        frame(START);frame(START);reply("b0c2");
+        coach.missing("存疑格");
+        assertFalse(coach.paused());
+        assertTrue(detail!=null && detail.contains("存疑格"));
+        assertEquals("重识别",lastStatus());
+        for(int i=0;i<7;i++)coach.missing("存疑格");
+        assertTrue(coach.paused());
+        assertTrue(coach.reason(),coach.reason().contains("存疑格"));
+        assertTrue(coach.reason().contains("连续 8 帧"));
+        assertEquals("需同步",lastStatus());
+    }
+    @Test public void liveShortStatusVocabulary(){
+        coach.missing();
+        assertEquals("等棋盘",lastStatus());
+        frame(START);frame(START);reply("b0c2");
+        frame(RED);frame(RED);
+        assertEquals("等对方",lastStatus());
+        coach.missing();
+        assertEquals("重识别",lastStatus());
+        frame(blackRookAsPawn(START));
+        assertEquals("核对中",lastStatus());
+        coach.frame(START,true,box);
+        assertEquals("需同步",lastStatus());
+        assertTrue(coach.paused());
+    }
+    @Test public void sevenMissesThenTheCorrectBoardStillNeedsTwoFrames(){
+        frame(START);frame(START);reply("b0c2");
+        for(int i=0;i<7;i++){coach.missing();assertFalse(coach.paused());}
+        frame(START);
+        assertFalse(coach.paused());assertNull(arrow);
+        frame(START);
+        assertFalse(coach.paused());assertEquals("b0c2",arrow);assertEquals(1,searches);
+    }
+    @Test public void firstFrameOfALegalMoveAtTheLimitDoesNotPauseOrCommit(){
+        frame(START);frame(START);reply("b0c2");
+        for(int i=0;i<7;i++)coach.missing();
+        assertFalse(coach.paused());
+        frame(RED);
+        assertFalse(coach.paused());assertNull(arrow);assertEquals(1,searches);
+        frame(RED);
+        assertFalse(coach.paused());assertEquals(1,searches);
+    }
+    @Test public void missingProblemWithPunctuationReachesMenuAndLimit(){
+        frame(START);frame(START);
+        String problem="方向不确定，共 2 格。";
+        coach.missing(problem);
+        assertTrue(detail!=null && detail.contains(problem));
+        for(int i=0;i<7;i++)coach.missing(problem);
+        assertTrue(coach.paused());
+        assertTrue(coach.reason(),coach.reason().contains(problem));
+        assertEquals("需同步",lastStatus());
+    }
+    @Test public void everyCoachStatusFitsInsideFourCharacters(){
+        frame(START);frame(START);reply("b0c2");
+        coach.frame(START,true,box);
+        assertTrue(coach.paused());
+        for(String status:statuses) assertTrue(status,status.length()<=4);
     }
     public String engineId(){return "test";} public BoardKind boardKind(){return BoardKind.XIANGQI;}
     public String engineVersion(){return "test";} public boolean isAvailable(){return true;}
