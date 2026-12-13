@@ -1,0 +1,44 @@
+<resources>
+    <string name="guide_entry">识屏指路　·　透明箭头  ›</string>
+    <string name="guide_title">识屏指路</string>
+    <string name="guide_subtitle">你来走棋，箭头只提示方向</string>
+    <string name="guide_modes">青绿箭头表示一选，橙色表示防循环变招。实际走子后清除箭头，对方应手并稳定后重新分析。</string>
+    <string name="guide_turn_title">启动时，轮到谁走？</string>
+    <string name="guide_side_title">为哪方提示？</string>
+    <string name="guide_policy_title">防循环策略</string>
+    <string name="guide_skin_title">棋盘样式</string>
+    <string name="guide_auto">自动定位 · JJ 浅绿石盘样式</string>
+    <string name="guide_learn">通用模板 · 从标准开局学习</string>
+    <string name="guide_calibrate">选择完整开局截图并校准</string>
+    <string name="guide_calibrated">已校准 · %1$s在下 · 本次有效</string>
+    <string name="guide_help">通用模板需要同一设备、同一方向和同一皮肤的完整标准开局截图。点左上、右下两个交叉点中心，核对网格与双方棋子；不要使用裁剪图或选子中的画面。</string>
+    <string name="guide_capture_info">开启时需悬浮窗、通知和系统录屏授权。全屏共享会包含其他应用与通知，切换前请关闭敏感内容。画面只在本机内存处理，不存盘、不联网。暂停仅停止识别和分析，不结束系统共享；点停止可彻底退出。</string>
+    <string name="guide_rules">仅用于明确允许实时提示的练习环境。样式匹配不能判断对手或平台授权，不用于真人竞技或禁止辅助的平台。</string>
+    <string name="guide_ack">我已确认当前练习允许辅助，并了解共享范围</string>
+    <string name="guide_start">申请共享并启动</string>
+    <string name="guide_grant">允许显示悬浮窗</string>
+    <string name="guide_stop">停止识屏</string>
+    <string name="guide_active">共享中 · 请切换到练习棋盘。轻点控制球暂停，长按拖动。重新校准需结束本次共享。</string>
+    <string name="guide_ready">尚未共享 · 仅在确认后启动</string>
+    <string name="guide_channel">识屏指路</string>
+    <string name="guide_notice">正在共享屏幕 · 点此查看状态或停止</string>
+    <string name="guide_paused">已暂停识别 · 屏幕共享仍开启</string>
+    <string name="guide_wait">启动后切换到练习棋盘，核对执方再走子。漏过多手、翻转或识别异常时请重新同步。</string>
+    <string-array name="guide_sides"><item>跟随棋盘下方</item><item>红方</item><item>黑方</item></string-array>
+    <string-array name="guide_turns"><item>红方走</item><item>黑方走</item></string-array>
+    <string-array name="guide_policies"><item>保守 · 10 cp</item><item>均衡 · 25 cp</item><item>积极 · 50 cp</item></string-array>
+    <style name="GuideText" parent="android:style/Widget.TextView">
+        <item name="android:layout_width">match_parent</item><item name="android:layout_height">wrap_content</item>
+        <item name="android:textColor">@color/day_ink</item><item name="android:textSize">15sp</item>
+        <item name="android:lineSpacingExtra">4dp</item><item name="android:paddingVertical">6dp</item>
+    </style>
+    <style name="GuideLabel" parent="GuideText">
+        <item name="android:textColor">@color/day_accent</item><item name="android:textStyle">bold</item>
+        <item name="android:layout_marginTop">10dp</item>
+    </style>
+    <style name="GuideChoice" parent="QiYiButton">
+        <item name="android:background">@drawable/bg_guide_choice</item>
+        <item name="android:textColor">@color/day_ink</item>
+        <item name="android:layout_width">match_parent</item><item name="android:layout_height">wrap_content</item>
+    </style>
+</resources>

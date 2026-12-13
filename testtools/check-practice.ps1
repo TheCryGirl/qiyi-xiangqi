@@ -3,7 +3,8 @@ $root=Split-Path $PSScriptRoot -Parent
 $main="$root/app/src/main"
 $ns='http://schemas.android.com/apk/res/android'
 [xml]$manifest=[IO.File]::ReadAllText("$main/AndroidManifest.xml")
-if($manifest.SelectNodes('//uses-permission|//service').Count){throw 'Local practice must not request external control, network or capture services'}
+# 3.1 adds one opt-in guide service; exercise the precise allowlist, not a blanket exemption.
+& "$PSScriptRoot/check-guide.ps1"
 $screen=@($manifest.SelectNodes('//activity')|Where-Object {$_.GetAttribute('name',$ns) -eq '.PracticeActivity'})
 if($screen.Count -ne 1 -or $screen[0].GetAttribute('exported',$ns) -ne 'false'){throw 'Expected internal-only practice activity'}
 [xml]$mainLayout=[IO.File]::ReadAllText("$main/res/layout/activity_main.xml")
@@ -16,4 +17,4 @@ foreach($id in 'photo','standard','practice_board','status','line_detail','setti
 $panel=$layout.SelectSingleNode('//*[@*[.="@+id/controller"]]')
 if($panel.GetAttribute('clickable',$ns) -ne 'true'){throw 'Overlay must consume taps on empty space'}
 if($layout.SelectNodes('//ScrollView//ScrollView').Count){throw 'Unexpected nested vertical scrolling'}
-'Practice activity, no additional permissions, layout and controls: PASS'
+'Private practice activity, layout and controls: PASS'

@@ -22,6 +22,9 @@ public final class PracticeLoop {
     private StopToken handle;
     private String report = "";
     private String lastMove;
+    private PracticeGame.Decision recommendation;
+    /** Present only on a successful, completed analysis-only round. */
+    public PracticeGame.Decision recommendation() { return recommendation; }
 
     public PracticeLoop(PracticeGame game, EngineBridge engine, SearchSettings settings,
                         Consumer<Runnable> post, Consumer<Runnable> delay, Listener listener) {
@@ -40,7 +43,7 @@ public final class PracticeLoop {
         if(previous!=null) previous.stop();
     }
     public void start(Mode mode, PracticeGame.Policy policy) {
-        pause(); this.mode=mode; this.policy=policy; report=""; lastMove=null;
+        pause(); this.mode=mode; this.policy=policy; report=""; lastMove=null; recommendation=null;
         next();
     }
     public boolean humanMove(String move) {
@@ -129,6 +132,7 @@ public final class PracticeLoop {
         String first="一选  "+review.move+"   ·   深度 "+review.depth+"   ·   "+review.score;
         String ranks=review.ranks.isEmpty()?"":"\n\n候选变化（走子前）\n"+review.ranks;
         if(mode==Mode.ANALYZE) {
+            recommendation=choice;
             lastMove=choice.move;
             report=first+"\n建议  "+notation(root,choice.move)+"   ·   "+choice.reason+ranks;
             pause(); listener.changed("分析完成 · 未落子",report);return;

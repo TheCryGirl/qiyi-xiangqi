@@ -77,6 +77,10 @@ public final class PracticeActivity extends AppCompatActivity {
             @Override public void status(String text){PracticeActivity.this.status(text);}
         });
         action(R.id.back,v->finish());
+        action(R.id.guide_entry,v->{
+            interrupt();releaseEngine();
+            startActivity(new Intent(this,com.qiyi.board.assist.GuideActivity.class));
+        });
         action(R.id.photo,v->{
             interrupt();status("请选择一张赛后截图");
             Intent open=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")

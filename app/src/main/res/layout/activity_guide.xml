@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/guide_root"
+    android:orientation="vertical" android:layout_width="match_parent" android:layout_height="match_parent">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+        <Button android:id="@+id/guide_back" style="@style/GuideChoice" android:layout_width="68dp" android:text="@string/practice_return"/>
+        <TextView style="@style/GuideLabel" android:layout_marginTop="0dp" android:layout_marginStart="12dp"
+            android:accessibilityHeading="true" android:textSize="22sp" android:text="@string/guide_title"/>
+    </LinearLayout>
+    <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:fillViewport="true">
+        <LinearLayout android:orientation="vertical" android:layout_width="match_parent" android:layout_height="wrap_content">
+            <TextView style="@style/GuideText" android:id="@+id/guide_status" android:text="@string/guide_ready" android:textStyle="bold"/>
+            <TextView style="@style/GuideText" android:text="@string/guide_subtitle" android:textSize="18sp"/>
+            <TextView style="@style/GuideText" android:text="@string/guide_modes"/>
+            <TextView style="@style/GuideLabel" android:text="@string/guide_skin_title"/>
+            <Button style="@style/GuideChoice" android:id="@+id/guide_profile" android:text="@string/guide_auto"/>
+            <Button style="@style/GuideChoice" android:id="@+id/guide_calibrate" android:visibility="gone" android:text="@string/guide_calibrate"/>
+            <TextView style="@style/GuideText" android:id="@+id/guide_help" android:text="@string/guide_help" android:visibility="gone"/>
+            <LinearLayout android:baselineAligned="false" android:layout_width="match_parent" android:layout_height="wrap_content">
+                <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical">
+                    <TextView style="@style/GuideLabel" android:text="@string/guide_turn_title"/>
+                    <Button style="@style/GuideChoice" android:id="@+id/guide_turn"/>
+                </LinearLayout>
+                <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical">
+                    <TextView style="@style/GuideLabel" android:text="@string/guide_side_title"/>
+                    <Button style="@style/GuideChoice" android:id="@+id/guide_side"/>
+                </LinearLayout>
+            </LinearLayout>
+            <TextView style="@style/GuideLabel" android:text="@string/guide_policy_title"/>
+            <Button style="@style/GuideChoice" android:id="@+id/guide_policy"/>
+            <TextView style="@style/GuideText" android:text="@string/guide_wait"/>
+            <TextView style="@style/GuideText" android:text="@string/guide_capture_info" android:textSize="14sp"/>
+            <TextView style="@style/GuideText" android:text="@string/guide_rules" android:textSize="14sp" android:textColor="@color/day_accent"/>
+            <CheckBox android:id="@+id/guide_consent" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textColor="@color/day_ink" android:buttonTint="@color/day_accent" android:minHeight="52dp" android:text="@string/guide_ack"/>
+        </LinearLayout>
+    </ScrollView>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp">
+        <Button android:id="@+id/guide_stop" style="@style/PracticeAction" android:text="@string/guide_stop" />
+        <Button android:id="@+id/guide_start" style="@style/PracticeAction" android:layout_weight="1.8" android:text="@string/guide_start"
+            android:background="@drawable/bg_button_stop" android:textColor="@color/btn_stop_text" />
+    </LinearLayout>
+</LinearLayout>

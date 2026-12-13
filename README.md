@@ -15,7 +15,13 @@
 
 ## 版本
 
-当前源码对应 **3.0.0**（`versionCode 9`），包名 `com.qiyi.xiangqi`，minSdk 29 / targetSdk 35，仅 arm64-v8a。
+当前源码对应 **3.1.0**（`versionCode 10`），包名 `com.qiyi.xiangqi`，minSdk 29 / targetSdk 35，仅 arm64-v8a。
+
+## 3.1 识屏指路（试用）
+
+主棋桌 → 识图练习 → 识屏指路。选择 JJ 浅绿石盘样式自动定位，或为其他固定皮肤在完整标准开局截图上标注两角、指定下方颜色。选择当前轮次和执方，确认练习允许实时提示后，主动授予悬浮窗、通知和本次系统屏幕共享权限。开始前请关闭敏感内容。提示用透明青绿箭头，防循环替代用橙色；手动落子，不使用无障碍或跨应用输入。仅在本机内存处理，不保存屏幕画面。点悬浮球暂停，在通知栏或悬浮球点停止结束本次共享。仅作授权练习；样式识别不是平台许可，不识别人机/真人。
+
+完整设计与限制见[3.1 说明](docs/superpowers/specs/2026-12-13-xiangqi-310-design.md)。`testtools/check-guide.ps1` 约束新增权限、非导出服务和显式授权；`testtools/check-samples.ps1` 在本地传入三张私有样本进行模板、坐标和叠加反馈验证。源码不包含样本。
 
 ## 3.0 识图练习
 
@@ -23,7 +29,7 @@
 
 ## 试用包
 
-3.0.0 为本地开发试用包，未发布到 GitHub。源码树不包含 APK、Pikafish 二进制和权重。旧版 Release [`v2.1.0`](https://github.com/TheCryGirl/qiyi-xiangqi/releases/tag/v2.1.0) 是上版调试签名包。**NNUE 权重的再分发授权未确认**，详见 [NOTICE.md](NOTICE.md)。Release `v1.1.0` 对应 1.x。
+3.0.0 与 3.1.0 为本地开发试用包，未发布到 GitHub。源码树不包含 APK、Pikafish 二进制和权重。旧版 Release [`v2.1.0`](https://github.com/TheCryGirl/qiyi-xiangqi/releases/tag/v2.1.0) 是上版调试签名包。**NNUE 权重的再分发授权未确认**，详见 [NOTICE.md](NOTICE.md)。Release `v1.1.0` 对应 1.x。
 
 2.1.0 支持整谱以“（换边）”开头表示黑先，规则对局接续禁止换边。仅当标准重演和存档完全一致时恢复历史，无法核实的局部记录单独提示。
 
