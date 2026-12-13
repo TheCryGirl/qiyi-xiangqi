@@ -219,6 +219,11 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         nextText = findViewById(R.id.text_next);
         dark = getPreferences(MODE_PRIVATE).getBoolean("dark", false);
         findViewById(R.id.btn_theme).setOnClickListener(v -> toggleTheme());
+        findViewById(R.id.btn_practice).setOnClickListener(v -> startActivity(
+                new android.content.Intent(this, PracticeActivity.class)
+                        .putExtra(PracticeActivity.POSITION, Fen.encode(xiangqi))
+                        .putExtra(PracticeActivity.DARK, dark)
+                        .putExtra(PracticeActivity.FLIP, boardView.isFlipped())));
         resultTitle = findViewById(R.id.text_result_title);
         resultText = findViewById(R.id.text_result);
         palette = findViewById(R.id.palette);
@@ -328,6 +333,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
             TextView view = findViewById(id);
             view.setTextColor(ink);
         }
+        ((Button) findViewById(R.id.btn_practice)).setTextColor(accent);
         summaryText.setTextColor(accent);
         engineText.setTextColor(accent);
         tableChrome.apply(dark, R.id.btn_notation, R.id.text_mode, R.id.text_next);

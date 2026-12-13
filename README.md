@@ -15,11 +15,15 @@
 
 ## 版本
 
-当前源码对应 **2.1.0**（`versionCode 8`），包名 `com.qiyi.xiangqi`，minSdk 29 / targetSdk 35，仅 arm64-v8a。
+当前源码对应 **3.0.0**（`versionCode 9`），包名 `com.qiyi.xiangqi`，minSdk 29 / targetSdk 35，仅 arm64-v8a。
+
+## 3.0 识图练习
+
+主棋桌 → 识图练习 → 导入截图，选择本地赛后图片。针对浅绿色石盘、圆木棋子的样式识别。先核对方向和行棋方，点格改子，必要时用校准网格。支持当前盘面、标准开局与逐张追加相邻着法。选择「只分析」「AI 走一步」或在「对练设置」中选我执红、我执黑、双 AI。练习内最多 5 候选，重复预警按完整局面和轮次判定。自动落子仅改本应用内独立练习模型，不监听或操作其他应用。详见[设计](docs/superpowers/specs/2026-12-13-xiangqi-300-design.md)。
 
 ## 试用包
 
-源码树不包含 APK、Pikafish 二进制和权重。Release [`v2.1.0`](https://github.com/TheCryGirl/qiyi-xiangqi/releases/tag/v2.1.0) 附带本分支构建的调试签名 APK，内含 Pikafish 与 NNUE 权重，仅供本地试用，尚未在真机上验收。**NNUE 权重的再分发授权未确认**，详见 [NOTICE.md](NOTICE.md)。Release `v1.1.0` 对应 1.x。
+3.0.0 为本地开发试用包，未发布到 GitHub。源码树不包含 APK、Pikafish 二进制和权重。旧版 Release [`v2.1.0`](https://github.com/TheCryGirl/qiyi-xiangqi/releases/tag/v2.1.0) 是上版调试签名包。**NNUE 权重的再分发授权未确认**，详见 [NOTICE.md](NOTICE.md)。Release `v1.1.0` 对应 1.x。
 
 2.1.0 支持整谱以“（换边）”开头表示黑先，规则对局接续禁止换边。仅当标准重演和存档完全一致时恢复历史，无法核实的局部记录单独提示。
 

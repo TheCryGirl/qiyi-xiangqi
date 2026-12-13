@@ -17,6 +17,9 @@
             <TextView android:id="@+id/text_title" android:accessibilityHeading="true" android:layout_width="0dp" android:layout_weight="1"
                 android:layout_marginStart="9dp" android:layout_height="wrap_content" android:text="@string/table_title"
                 android:textSize="20sp" android:textStyle="bold" />
+            <Button android:id="@+id/btn_practice" style="@style/QiYiButton.Tool"
+                android:layout_width="wrap_content" android:minWidth="56dp" android:paddingHorizontal="6dp"
+                android:layout_height="wrap_content" android:text="@string/practice_entry" />
             <Button android:id="@+id/btn_theme" android:paddingHorizontal="8dp" style="@style/QiYiButton.Tool"
                 android:layout_width="wrap_content" android:minWidth="52dp" android:layout_height="wrap_content" android:text="@string/night" />
             <ImageButton android:id="@+id/btn_settings" android:layout_width="48dp" android:layout_height="48dp"

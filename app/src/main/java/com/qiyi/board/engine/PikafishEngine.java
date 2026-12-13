@@ -167,7 +167,17 @@ public final class PikafishEngine extends AbstractEngineBridge {
 
         // MultiPV 是普通选项（改它不清置换表），每轮下发以跟住当前设置
         channel.send(PikafishProtocol.setOption("MultiPV", String.valueOf(request.multiPv())));
-        channel.send(PikafishProtocol.position(request.positionText()));
+        // Fence previous output (including a stray duplicate bestmove) before assigning a new token.
+        if (!channel.send(PikafishProtocol.isReady())
+                || awaitLine(channel, "readyok", stopGraceTimeoutMillis()) != null) {
+            session.markChannelUnusable();
+            throw new IOException("引擎未确认新一轮就绪，请重新分析");
+        }
+        if (session.isAbandoned()) return;
+        if (!channel.send(PikafishProtocol.position(request.positionText()))) {
+            session.markChannelUnusable();
+            throw new IOException("引擎未收到当前局面");
+        }
         boolean sent = channel.send(request.byDepth()
                 ? PikafishProtocol.goDepth(request.depth())
                 : PikafishProtocol.goMovetime(request.moveTimeMillis()));

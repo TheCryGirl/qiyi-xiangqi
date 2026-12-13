@@ -77,6 +77,7 @@ public final class FakeEngineMain {
                         } else {
                             out.println("info depth 7 multipv 1 score cp 10 pv b0b1");
                             out.println("bestmove b0b1");
+                            if (new File("extra-terminal").isFile()) out.println("bestmove h2e2");
                         }
                         continue;
                     }

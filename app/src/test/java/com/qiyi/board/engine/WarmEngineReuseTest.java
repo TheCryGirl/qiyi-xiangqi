@@ -162,6 +162,16 @@ public class WarmEngineReuseTest {
 
     // —— 用例 ——
 
+    @Test public void strayTerminalCannotBecomeNextRoundsMove() throws Exception {
+        dir.newFile("extra-terminal");
+        PikafishEngine engine = new PikafishEngine(fakeEngine("pikafish"), dir.getRoot(), weight());
+        try {
+            assertEquals("b0b1",run(engine,xiangqiRequest(71)).last.bestMove());
+            assertEquals("b0b1",run(engine,xiangqiRequest(72)).last.bestMove());
+            assertEquals(1, processCount());
+        } finally { engine.shutdown(); }
+    }
+
     @Test public void closedChannelCannotStartLateAfterBackgroundRelease() throws Exception {
         EngineChannel channel = new EngineChannel(new EngineProcess(fakeEngine("pikafish"), dir.getRoot(), null));
         channel.close();

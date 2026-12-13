@@ -1,0 +1,27 @@
+<resources>
+    <string name="practice_entry">识图练习</string>
+    <string name="practice_grip">⠿</string>
+    <string name="practice_bad_start">原局不适合练习，已显示标准开局。原棋局未改动。\n%1$s</string>
+    <string name="practice_check_cells">待核对 %1$d 格，请点标记处确认。</string>
+    <string name="practice_check_hint">%1$s%2$s请确认朝向和行棋方。</string>
+    <string name="practice_title">识图与对练</string>
+    <string name="practice_info">独立练习桌 · 不改原局　|　仅导入赛后截图</string>
+    <string name="practice_photo">导入截图</string>
+    <string name="practice_standard">标准开局</string>
+    <string name="practice_options">对练设置</string>
+    <string name="practice_one">AI 走一步</string>
+    <string name="practice_analyze">只分析</string>
+    <string name="practice_start">开始</string>
+    <string name="practice_pause">暂停</string>
+    <string name="practice_stop">停止</string>
+    <string name="practice_drag">拖动面板，点按调整透明度</string>
+    <string name="practice_collapse">收起</string>
+    <string name="practice_expand">展开</string>
+    <string name="practice_return">返回</string>
+    <string name="practice_turn">%1$s行棋　·　已走 %2$d 步　·　局面第 %3$d 次</string>
+    <string name="practice_mode">%1$s　·　%2$s防循环　·　%3$s</string>
+    <string name="practice_busy">正在校验离线引擎…</string>
+    <string name="practice_idle">本地练习 · 可自由走子或开始对练</string>
+    <string name="practice_details">仅在本棋盘自动落子。选择「只分析」查看推荐，选择「开始」进入人机或双 AI 对练。</string>
+    <string name="practice_record">棋谱</string>
+</resources>
