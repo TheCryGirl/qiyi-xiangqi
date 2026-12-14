@@ -19,6 +19,7 @@ import com.qiyi.board.model.*;
 import com.qiyi.board.practice.PracticeGame;
 import com.qiyi.board.settings.SearchSettingsStore;
 import com.qiyi.board.vision.BoardReader;
+import com.qiyi.board.vision.TurnRing;
 import java.util.Arrays;
 
 /** One foreground, opt-in, RAM-only projection. UI and recommendation state stay on main. */
@@ -111,7 +112,7 @@ public final class GuideService extends Service {
                     Math.max(1,Math.round(getResources().getDisplayMetrics().densityDpi*frame.x/(float)screenSize.x)),
                     DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,null,null,vision);
             if(virtual==null)throw new IllegalStateException("无法建立显示源");
-            overlay=new GuideOverlay(this,this::toggle,this::resync,()->end(null));
+            overlay=new GuideOverlay(this,this::toggle,this::resync,()->end(null),this::chooseTurn);
             overlay.show();overlay.status("准备引擎",false);
             engine=EngineInstaller.create(this,BoardKind.XIANGQI);
             int side=intent.getIntExtra("side",0),turn=intent.getIntExtra("turn",-1),policy=intent.getIntExtra("policy",1);
@@ -202,11 +203,22 @@ public final class GuideService extends Service {
         if(closed)return;
         try{
             if(!suspended){suspend(false);return;}
-            if(!coach.reason().isEmpty()){Toast.makeText(this,coach.reason(),Toast.LENGTH_LONG).show();return;}
-            suspended=false;coach.resume();
+            coach.resume();
+            if(coach.paused()){Toast.makeText(this,coach.reason(),Toast.LENGTH_LONG).show();return;}
+            suspended=false;
             if(ready)enable();else overlay.status("准备引擎",false);
             notifyState();
         }catch(RuntimeException e){end("共享已中断");}
+    }
+    private void chooseTurn(Piece.Kind turn){
+        if(closed || !suspended || coach==null)return;
+        try {
+            coach.chooseTurn(turn);
+            if(coach.paused())return;
+            suspended=false;
+            if(ready)enable();else overlay.status("准备引擎",false);
+            notifyState();
+        }catch(RuntimeException error){end("共享已中断");}
     }
     private void resync(){
         if(closed)return;
@@ -229,22 +241,23 @@ public final class GuideService extends Service {
             if(template!=null){
                 String cells=template.read(pixels,w,h);
                 deliver(current,cells,template.blackBottom(),template.corners(),
-                        cells==null?"模板匹配不稳定，请确认皮肤、方向和网格位置。":null);
+                        cells==null?"模板匹配不稳定，请确认皮肤、方向和网格位置。":null,null);
             }else{
                 BoardReader.Result r=BoardReader.read(pixels,w,h,null);
                 String problem=r.problem();
-                deliver(current,problem==null?r.cells:null,r.blackBottom,r.corners,problem);
+                Piece.Kind clock=problem==null?TurnRing.detect(pixels,w,h,r.corners,r.blackBottom):null;
+                deliver(current,problem==null?r.cells:null,r.blackBottom,r.corners,problem,clock);
             }
         }catch(RuntimeException | OutOfMemoryError e){if(!closed)main.post(()->end("采集画面异常，已停止"));}
         finally{if(pixels!=null)Arrays.fill(pixels,0);}
     }
-    private void deliver(long current,String cells,boolean flipped,float[] corners,String problem){
+    private void deliver(long current,String cells,boolean flipped,float[] corners,String problem,Piece.Kind clock){
         float[] bounds=FramePixels.scale(corners,frame.x,frame.y,screenSize.x,screenSize.y);
         main.post(()->{
             if(closed || !reading || generation!=current)return;
             try {
                 main.removeCallbacks(confirmStill);
-                if(cells==null)coach.missing(problem); else coach.frame(cells,flipped,bounds);
+                coach.capture(cells,flipped,bounds,problem,clock);
                 if(coach.paused())suspend(true);
                 else if(coach.needsConfirmation())main.postDelayed(confirmStill,600);
             }catch(RuntimeException e){end("局面处理异常，已停止");}

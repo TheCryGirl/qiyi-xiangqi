@@ -32,6 +32,41 @@ public class PracticeGameTest {
         return game;
     }
 
+    @Test public void missedPairCommitsBothMovesAndCanUndoIndividually() {
+        PracticeGame game=after(0);
+        assertTrue(game.recoverPair(BOTH_HORSES));
+        assertEquals(Arrays.asList("b0c2","b9c7"),game.protocolMoves());
+        assertEquals(BOTH_HORSES,game.fen());
+        assertTrue(game.undo());assertEquals(RED_HORSE,game.fen());
+        assertTrue(game.undo());assertEquals(START,game.fen());
+    }
+
+    @Test public void impossibleOrWrongTurnDoesNotChangeHistory() {
+        PracticeGame game=after(4);
+        for(String target:new String[]{START,RED_HORSE,BOTH_HORSES.replace(" w "," b "),"bad fen",null}) {
+            assertFalse(game.recoverPair(target));assertEquals(START,game.fen());
+            assertEquals(4,game.notation().size());assertEquals(2,game.repetitions());
+        }
+    }
+
+    @Test public void indistinguishablePawnRecapturesDoNotInventHistory() {
+        String start="3k5/9/9/9/9/9/2ppp4/9/3N5/5K3 w";
+        PracticeGame left=new PracticeGame(start),right=new PracticeGame(start);
+        assertTrue(left.play("d1c3"));assertTrue(left.play("d3c3"));
+        assertTrue(right.play("d1e3"));assertTrue(right.play("d3e3"));
+        assertEquals(left.fen(),right.fen());
+        PracticeGame observed=new PracticeGame(start);
+        assertFalse(observed.recoverPair(left.fen()));assertTrue(observed.notation().isEmpty());
+        assertEquals(new PracticeGame(start).fen(),observed.fen());
+    }
+
+    @Test public void hiddenRecaptureDestinationCanBeUnchanged() {
+        String start="3k5/9/9/9/9/9/2pp5/9/3N5/5K3 w";
+        PracticeGame actual=new PracticeGame(start),observed=new PracticeGame(start);
+        assertTrue(actual.play("d1c3"));assertTrue(actual.play("d3c3"));
+        assertTrue(observed.recoverPair(actual.fen()));assertEquals(actual.protocolMoves(),observed.protocolMoves());
+    }
+
     @Test public void oneUndoRestoresTurnAndNotationNotTheEmptyBoardBeforeImport() {
         PracticeGame game = after(1);
         assertEquals(RED_HORSE, game.fen());

@@ -28,20 +28,25 @@ import android.view.WindowManager.LayoutParams;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import com.qiyi.board.R;
+import com.qiyi.board.model.Piece;
+import java.util.function.Consumer;
 
 /** Main-thread only. The drawing surface never handles input; the small controls own their taps. */
 public final class GuideOverlay implements ScreenCoach.Display {
     private final Context context;
     private final Runnable toggle, resync, stop;
+    private final Consumer<Piece.Kind> chooseTurn;
     private WindowManager windows;
     private ArrowView drawing;
     private Controls controls;
 
-    public GuideOverlay(Context context, Runnable toggle, Runnable resync, Runnable stop) {
+    public GuideOverlay(Context context, Runnable toggle, Runnable resync, Runnable stop,
+                        Consumer<Piece.Kind> chooseTurn) {
         this.context = context;
         this.toggle = toggle;
         this.resync = resync;
         this.stop = stop;
+        this.chooseTurn = chooseTurn;
     }
 
     public void show() {
@@ -172,9 +177,18 @@ public final class GuideOverlay implements ScreenCoach.Display {
             detailScroll=android.view.LayoutInflater.from(ui).inflate(R.layout.guide_detail,menu,false);
             reason=detailScroll.findViewById(R.id.guide_reason);
             menu.addView(detailScroll);
+            LinearLayout turns=new LinearLayout(ui);
+            for(Piece.Kind side:new Piece.Kind[]{Piece.Kind.RED,Piece.Kind.BLACK}){
+                boolean red=side==Piece.Kind.RED;
+                TextView item=label(red?"重建·红走":"重建·黑走",red?0xffffac91:0xffc4dcff,()->chooseTurn.accept(side));
+                item.setPadding(dp(2),0,dp(2),0);
+                item.setContentDescription(red?"从当前盘重新记谱，红方走":"从当前盘重新记谱，黑方走");
+                turns.addView(item,new LinearLayout.LayoutParams(0,dp(48),1));
+            }
+            menu.addView(turns,MATCH_PARENT,WRAP_CONTENT);
             LinearLayout actions=new LinearLayout(ui);
             pause = label("暂停", 0xFFFFFFFF, toggle);
-            TextView reset=label("同步", 0xFFFFFFFF, resync);
+            TextView reset=label("校准", 0xFFFFFFFF, resync);
             reset.setContentDescription("结束共享并返回校准和同步");
             for(TextView item:new TextView[]{pause,reset,label("停止",0xFFFFB69C,stop)}){
                 item.setPadding(dp(3),0,dp(3),0);

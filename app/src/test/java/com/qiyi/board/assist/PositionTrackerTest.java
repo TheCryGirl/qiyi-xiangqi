@@ -233,6 +233,52 @@ public class PositionTrackerTest {
         assertEquals(BLACK, tracker.game().board().sideToMove());
     }
 
+    @Test public void uniqueTwoPlyGapResumesAfterTheLimitWithoutGuessingTheReply() {
+        look(START); look(START);
+        for (int i = 0; i < 8; i++) tracker.observeMissing();
+        assertEquals(PAUSED, tracker.observeMissing().state);
+        assertEquals(PAUSED, look(BOTH_OUT).state);
+        assertEquals(PAUSED, look(BOTH_OUT).state);
+        PositionTracker.Observation resumed = look(BOTH_OUT);
+        assertEquals(resumed.detail, MY_TURN, resumed.state);
+        assertEquals(0, resumed.anomalies);
+        assertTrue(tracker.reason().isEmpty());
+        assertEquals(Arrays.asList("b0c2", "b9c7"), tracker.game().protocolMoves());
+        assertEquals(RED, tracker.game().board().sideToMove());
+    }
+
+    @Test public void onePlyWaitsForFreshFramesAndMalformedBoardNeverCommits() {
+        look(START); look(START);
+        for (int i = 0; i < 8; i++) tracker.observeMissing();
+        assertEquals(PAUSED, tracker.observeMissing().state);
+        assertEquals(PAUSED, look(RED_OUT).state);
+        assertEquals(PAUSED, look(RED_OUT).state);
+        assertTrue(tracker.game().protocolMoves().isEmpty());
+        assertEquals(WAITING,look(RED_OUT).state);
+        assertEquals(Collections.singletonList("b0c2"),tracker.game().protocolMoves());
+        tracker.reset(RED, null);
+        look(START); look(START);
+        String fork = START.replace("RNBAKABNR", "R1BAKABNR").replace(".C.....C.", ".CN...NC.");
+        for (int i = 0; i < 8; i++) tracker.observeMissing();
+        assertEquals(PAUSED, tracker.observeMissing().state);
+        assertEquals(PAUSED, look(fork).state);
+        assertEquals(PAUSED, look(fork).state);
+        assertEquals(PAUSED, look(fork).state);
+        assertTrue(tracker.game().protocolMoves().isEmpty());
+    }
+
+    @Test public void missingDuringRecoveryBreaksTheCandidateStreak() {
+        look(START);look(START);
+        for(int i=0;i<8;i++)tracker.observeMissing();
+        look(BOTH_OUT);look(BOTH_OUT);tracker.observeMissing();
+        assertEquals(PAUSED,look(BOTH_OUT).state);
+        assertEquals(PAUSED,look(BOTH_OUT).state);
+        assertTrue(tracker.game().notation().isEmpty());
+        assertEquals(MY_TURN,look(BOTH_OUT).state);
+        assertEquals(MY_TURN,look(BOTH_OUT).state);
+        assertEquals(2,tracker.game().protocolMoves().size());
+    }
+
     @Test public void observePausesAfterEightConsecutiveAnomaliesAndKeepsTheGame() {
         look(START);
         look(START);

@@ -225,6 +225,86 @@ public class ScreenCoachTest implements ScreenCoach.Display, EngineBridge {
         assertTrue(coach.reason(),coach.reason().contains(problem));
         assertEquals("需同步",lastStatus());
     }
+    private void sample(String cells){coach.capture(cells,false,box,cells==null?"遮挡":null);}
+    @Test public void liveCaptureRestartsAfterLongOcclusionWithoutStaleResult(){
+        sample(START);sample(START);EngineCallback old=callback;
+        for(int i=0;i<12;i++)sample(null);
+        assertTrue(coach.syncing());assertFalse(coach.paused());assertNull(arrow);
+        sample(START);sample(START);assertEquals(1,searches);
+        sample(START);assertEquals(2,searches);assertFalse(coach.syncing());
+        old.onFinished(EngineResult.builder(1).finalResult(true).bestMove("b0c2").build(),false,null);
+        assertNull(arrow);reply("h0g2");assertEquals("h0g2",arrow);
+    }
+    @Test public void skippedPairIsRecoveredBeforeTheEightFrameAlarm(){
+        sample(START);sample(START);reply("b0c2");
+        sample(BOTH);sample(BOTH);assertNull(arrow);assertEquals(1,searches);
+        sample(BOTH);assertEquals(2,searches);assertFalse(coach.paused());
+        reply("b0c2");assertEquals("b0c2",arrow);
+        sample(BOTH);assertEquals(2,searches);
+    }
+    @Test public void manualPauseStopsSamplingAndResumeNeedsFreshEvidence(){
+        sample(START);sample(START);for(int i=0;i<8;i++)sample(null);
+        sample(BOTH);sample(BOTH);coach.pause();
+        for(int i=0;i<5;i++)sample(BOTH);
+        assertTrue(coach.paused());assertFalse(coach.syncing());assertEquals(1,searches);
+        coach.resume();
+        for(int i=0;i<2;i++)coach.capture(BOTH,false,box,null,Piece.Kind.RED);
+        assertEquals(1,searches);
+        coach.capture(BOTH,false,box,null,Piece.Kind.RED);assertEquals(2,searches);
+    }
+    @Test public void unresolvedBoardCanBeRebasedWithExplicitTurnAndOriginalPlayer(){
+        sample(START);sample(START);
+        for(int i=0;i<8;i++)sample(null);
+        String other=BOTH.replace("P.P.P.P.P","..P.P.P.P");
+        for(int i=0;i<6;i++)sample(other);
+        assertTrue(coach.paused());assertFalse(coach.syncing());assertNull(arrow);
+        coach.chooseTurn(Piece.Kind.BLACK);sample(other);sample(other);
+        assertEquals("等对方",lastStatus());assertEquals(1,searches);
+        coach.pause();coach.chooseTurn(Piece.Kind.RED);sample(other);assertEquals(1,searches);
+        sample(other);assertEquals(2,searches);
+    }
+    @Test public void autoSyncCannotOverrideFlipOrUnlimitedFailure(){
+        sample(START);sample(START);coach.capture(START,true,box,null);
+        assertTrue(coach.paused());assertFalse(coach.syncing());
+        coach.chooseTurn(Piece.Kind.RED);sample(START);sample(START);
+        for(int i=0;i<50;i++)sample(null);
+        assertFalse(coach.syncing());assertTrue(coach.paused());assertNull(arrow);
+    }
+    @Test public void threePliesCanLookLikeTwoSoContradictoryClockMustVeto(){
+        PracticeGame pair=new PracticeGame(Fen.initialFen()),triple=new PracticeGame(Fen.initialFen());
+        for(String m:new String[]{"b2f2","b9c7"})assertTrue(pair.play(m));
+        for(String m:new String[]{"b2e2","b9c7","e2f2"})assertTrue(triple.play(m));
+        assertEquals(pair.fen().split(" ")[0],triple.fen().split(" ")[0]);
+        assertNotEquals(pair.board().sideToMove(),triple.board().sideToMove());
+        String end=START.replace(".C.....C.",".....C.C.").replace("rnba","r.ba").replace(".c.....c.",".cn....c.");
+        sample(START);sample(START);reply("b0c2");
+        for(int i=0;i<8;i++)sample(null);
+        for(int i=0;i<6;i++)coach.capture(end,false,box,null,Piece.Kind.BLACK);
+        assertEquals(1,searches);assertNull(arrow);assertTrue(coach.paused());assertEquals("选轮次",lastStatus());
+    }
+    @Test public void missingTurnEvidenceCannotInventTwoPliesAfterLongGap(){
+        sample(START);sample(START);for(int i=0;i<8;i++)sample(null);
+        for(int i=0;i<6;i++)coach.capture(BOTH,false,box,null,null);
+        assertTrue(coach.paused());assertEquals(1,searches);assertEquals("选轮次",lastStatus());
+    }
+    @Test public void agreeingClockAllowsRecoveryAfterLongGap(){
+        sample(START);sample(START);for(int i=0;i<8;i++)sample(null);
+        for(int i=0;i<3;i++)coach.capture(BOTH,false,box,null,Piece.Kind.RED);
+        assertFalse(coach.paused());assertEquals(2,searches);
+    }
+    @Test public void recoveredOnePlyWaitsForOpponentInsteadOfDrawingOldArrow(){
+        sample(START);sample(START);reply("b0c2");for(int i=0;i<8;i++)sample(null);
+        for(int i=0;i<3;i++)coach.capture(RED,false,box,null,Piece.Kind.BLACK);
+        assertFalse(coach.paused());assertFalse(coach.syncing());assertNull(arrow);
+        assertEquals(1,searches);assertEquals("等对方",lastStatus());
+        for(int i=0;i<2;i++)coach.capture(BOTH,false,box,null,Piece.Kind.RED);
+        assertEquals(2,searches);
+    }
+    @Test public void rapidThreePlyAliasDoesNotAdvanceOnAContradictoryClock(){
+        sample(START);sample(START);reply("b0c2");
+        for(int i=0;i<4;i++)coach.capture(BOTH,false,box,null,Piece.Kind.BLACK);
+        assertEquals(1,searches);assertNull(arrow);
+    }
     @Test public void everyCoachStatusFitsInsideFourCharacters(){
         frame(START);frame(START);reply("b0c2");
         coach.frame(START,true,box);

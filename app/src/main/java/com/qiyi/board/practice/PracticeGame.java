@@ -119,6 +119,56 @@ public final class PracticeGame {
         return Fen.encode(probe).equals(Fen.encode(next)) ? uci : null;
     }
 
+    /**
+     * Only a single friendly piece can leave its square during two plies. Try its legal
+     * destinations and derive the reply from the remaining diff, including recaptures
+     * which restore an identical piece at the destination. Never commit a partial path.
+     */
+    public boolean recoverPair(String targetFen) {
+        XiangqiBoard root=board(), target;
+        try { target=decode(targetFen); }
+        catch (Fen.FenFormatException e) { return false; }
+        if(root.sideToMove()!=target.sideToMove() || !PositionValidator.validateXiangqi(target).ok())return false;
+        int from=-1, changes=0;
+        for(int i=0;i<90;i++) {
+            Piece before=root.get(i/9,i%9), after=target.get(i/9,i%9);
+            if(Objects.equals(before,after))continue;
+            if(++changes>4)return false;
+            if(before!=null && before.kind()==root.sideToMove()) {
+                // The reply may capture a second friendly piece. Only an emptied
+                // square or the reply's destination can be the first origin.
+                if(after==null) {
+                    if(from!=-1)return false;
+                    from=i;
+                }
+            }
+        }
+        if(changes<2)return false;
+        String goal=Fen.encode(target);
+        PracticeGame unique=null;
+        for(int start=0;start<90;start++) {
+            if(from>=0 && from!=start)continue;
+            Piece p=root.get(start/9,start%9);
+            if(p==null || p.kind()!=root.sideToMove() || Objects.equals(p,target.get(start/9,start%9)))continue;
+            for(int end=0;end<90;end++) {
+                Piece dest=target.get(end/9,end%9);
+                if(dest==null || (dest.kind()==p.kind() && !dest.equals(p)))continue;
+                if(!XiangqiRules.isValidMove(root,start/9,start%9,end/9,end%9))continue;
+                PracticeGame probe=new PracticeGame(fen());
+                if(!probe.play(PvTrail.protocolMove(root.kind(),start/9,start%9,end/9,end%9)))continue;
+                String reply=probe.singleStepTo(goal);
+                if(reply==null || !probe.play(reply) || !goal.equals(probe.fen()))continue;
+                if(unique!=null)return false;
+                unique=probe;
+            }
+        }
+        if(unique==null)return false;
+        positions.addAll(unique.positions.subList(1,3));
+        moves.addAll(unique.moves);
+        protocol.addAll(unique.protocol);
+        return true;
+    }
+
     public enum Policy {
         CONSERVATIVE(10), BALANCED(25), ACTIVE(50);
 

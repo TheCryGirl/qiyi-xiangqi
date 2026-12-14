@@ -42,7 +42,10 @@ public final class PositionTracker {
 
     private Piece.Kind turn, player;
     private PracticeGame game;
-    private String previous, confirmed;
+    private String previous, confirmed, lockedCandidate;
+    private int stableFrames, consecutive;
+    private boolean recoverable;
+    private Piece.Kind lockedClock;
     private boolean blackBottom, lost;
     private float[] anchor;
     private String reason;
@@ -60,7 +63,9 @@ public final class PositionTracker {
         turn = initialTurn;
         this.player = player;
         game = null;
-        previous = confirmed = null;
+        previous = confirmed = lockedCandidate = null;
+        stableFrames = consecutive = 0;
+        recoverable = false;
         anchor = null;
         lost = false;
         reason = "";
@@ -92,7 +97,9 @@ public final class PositionTracker {
         return turnState();
     }
 
-    void discardPartial() { previous = null; lost = false; anomalies = 0; }
+    void discardPartial() { previous = null; lockedCandidate = null; stableFrames=consecutive=0; lost = false; anomalies = 0; }
+    boolean recovering() { return recoverable; }
+    boolean needsTurn() { return recoverable && stableFrames>=5; }
 
     /** No board has been acquired yet (e.g. switching away from the consent screen). */
     void awaitingFirstBoard() {
@@ -113,7 +120,23 @@ public final class PositionTracker {
      * 也绝不在未确认局面上搜索。连续 {@value #MAX_ANOMALIES} 帧异常后暂停，并带上最后一帧的短原因。
      */
     public Observation observe(String cells, boolean blackBottom, float[] corners) {
-        if (!reason.isEmpty()) return new Observation(State.PAUSED, anomalies, reason, false);
+        return observe(cells,blackBottom,corners,null,false);
+    }
+
+    Observation observe(String cells, boolean blackBottom, float[] corners, Piece.Kind clock, boolean live) {
+        if (!reason.isEmpty()) {
+            if (!recoverable) return new Observation(State.PAUSED, anomalies, reason, false);
+            if (cells == null || cells.length() != 90 || !validCorners(corners)) return observeMissing();
+            if (this.blackBottom != blackBottom || moved(corners)) {
+                recoverable = false;
+                return stop("棋盘方向或位置变化过大，请重新同步", false);
+            }
+            if (!cells.equals(lockedCandidate) || lockedClock!=clock) {
+                lockedCandidate=cells; lockedClock=clock; stableFrames=0;
+            }
+            if (++stableFrames == 3) return tryResync(cells,blackBottom,clock,live);
+            return new Observation(State.PAUSED, anomalies, reason, false);
+        }
         if (cells == null || cells.length() != 90 || !validCorners(corners)) return lost(null);
         if (game != null) {
             if (this.blackBottom != blackBottom) return stop("棋盘方向已翻转，请重新同步", false);
@@ -123,6 +146,7 @@ public final class PositionTracker {
         // 暂停/失焦后必须先用新的一帧重新配对，不能拿暂停前的候选直接复用。
         if (!cells.equals(previous)) {
             previous = cells;
+            consecutive = 1;
             lost = false;
             if (cells.equals(confirmed)) {
                 // 回到已确认原盘：清零异常，但仍要下一帧确认后才恢复显示。
@@ -141,8 +165,12 @@ public final class PositionTracker {
             anomalies = 0;
             return new Observation(turnState(), 0, "", false);
         }
-        Failure failure = submit(cells, blackBottom);
-        if (failure != null) return anomaly(failure.reason, failure.cause, false);
+        Failure failure = clock==turn ? new Failure("正在核对行棋方",MOVE_MISMATCH) : submit(cells, blackBottom);
+        if (failure != null) {
+            // A fast response may hide the intermediate board. Never search each animation frame.
+            if (++consecutive != 3 || (clock!=null && clock!=turn) || !recoverPair(cells))
+                return anomaly(failure.reason, failure.cause, false);
+        }
         confirmed = cells;
         previous = cells;
         lost = false;
@@ -155,6 +183,7 @@ public final class PositionTracker {
 
     /** problem 为视觉层给出的具体原因，如“未定位到棋盘”“方向不确定，共 3 格”。 */
     public Observation observeMissing(String problem) {
+        lockedCandidate=null; stableFrames=0;
         if (!reason.isEmpty()) return new Observation(State.PAUSED, anomalies, reason, false);
         return lost(problem);
     }
@@ -212,6 +241,25 @@ public final class PositionTracker {
         }
     }
 
+    /** 三张新帧相同后再核实：原盘、合法一步或唯一的连续两手。 */
+    private Observation tryResync(String cells, boolean blackBottom, Piece.Kind clock, boolean live) {
+        boolean verified;
+        if (cells.equals(confirmed)) verified=clock==null || clock==turn;
+        else if (live && clock==null) verified=false;
+        else if (clock==turn) verified=recoverPair(cells);
+        else verified=submit(cells,blackBottom)==null || (clock==null && recoverPair(cells));
+        if (!verified) {
+            return new Observation(State.PAUSED,anomalies,reason,false);
+        }
+        recoverable=false; reason=""; discardPartial(); previous=confirmed=cells;
+        return new Observation(turnState(),0,"已自动同步",false);
+    }
+
+    private boolean recoverPair(String cells) {
+        try { return game.recoverPair(Fen.encode(BoardReader.position(cells,blackBottom,turn))); }
+        catch (IllegalArgumentException invalid) { return false; }
+    }
+
     /** 只读核对：该帧是否是当前行棋方可核实的一步，不落子、不改历史。 */
     private boolean stepPossible(String cells, boolean blackBottom) {
         Piece.Kind next = turn == Piece.Kind.RED ? Piece.Kind.BLACK : Piece.Kind.RED;
@@ -225,6 +273,8 @@ public final class PositionTracker {
     private Observation anomaly(String detail, String cause, boolean missing) {
         anomalies++;
         if (anomalies >= MAX_ANOMALIES) {
+            recoverable=game!=null;
+            lockedCandidate=null;stableFrames=0;
             return stop("连续 " + MAX_ANOMALIES + " 帧异常（" + cause + "），请重新同步", missing);
         }
         return new Observation(State.UNSTABLE, anomalies, detail, missing);

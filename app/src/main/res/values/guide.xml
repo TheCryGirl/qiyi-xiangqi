@@ -23,7 +23,7 @@
     <string name="guide_channel">识屏指路</string>
     <string name="guide_notice">正在共享屏幕 · 点此查看状态或停止</string>
     <string name="guide_paused">已暂停识别 · 屏幕共享仍开启</string>
-    <string name="guide_wait">优先按圆形木色棋子定位，少子时用网格辅助。选中、吃子或短暂遮挡时会自动复核。若提示「需同步」，轻点状态球看原因，选择「同步」重新确认轮次。</string>
+    <string name="guide_wait">出现「同步中」时保持棋盘可见，助手会尝试接上原盘或漏掉的一至两手。「选轮次」时轻点状态球：继续可重试；重建·红走或重建·黑走会从当前局面重新记谱，不退出共享。更换皮肤或网格时再选校准。</string>
     <string-array name="guide_sides"><item>跟随棋盘下方</item><item>红方</item><item>黑方</item></string-array>
     <string-array name="guide_turns"><item>红方走</item><item>黑方走</item></string-array>
     <string-array name="guide_policies"><item>保守 · 10 cp</item><item>均衡 · 25 cp</item><item>积极 · 50 cp</item></string-array>

@@ -1,6 +1,7 @@
 import com.qiyi.board.vision.BoardReader;
 import com.qiyi.board.assist.TemplateBoard;
 import com.qiyi.board.assist.PositionTracker;
+import com.qiyi.board.vision.TurnRing;
 import com.qiyi.board.model.Piece;
 import java.awt.*;
 import java.awt.image.BufferedImage;
@@ -35,6 +36,10 @@ public final class HybridSamples {
     private static void verify(int[] pixels,int w,int h,int index,String name,float[] fixed){
         BoardReader.Result r=BoardReader.read(pixels,w,h,fixed);
         boolean valid=r.located && r.oriented && r.blackBottom==(index<3);
+        if(name.equals("auto")) {
+            Piece.Kind turn=TurnRing.detect(pixels,w,h,r.corners,r.blackBottom);
+            if(turn!=(index==0?Piece.Kind.RED:Piece.Kind.BLACK))throw new AssertionError("ring: "+index+" at "+w+": "+turn);
+        }
         if(index==3){
             PositionTracker t=new PositionTracker(Piece.Kind.BLACK,null);
             t.accept(r.cells,r.blackBottom,r.corners);
@@ -82,6 +87,7 @@ public final class HybridSamples {
             }
         }
         System.out.printf("Hybrid frames=%d errors=%d%n",cases,errors);
+        System.out.println("Turn ring: all four screenshots at six widths matched");
         if(errors!=0)throw new AssertionError(errors+" hybrid fixtures failed");
     }
 }

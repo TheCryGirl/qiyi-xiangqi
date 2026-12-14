@@ -22,6 +22,10 @@ public final class ScreenCoach {
     private final Consumer<Runnable> post;
     private final Display display;
     private final PracticeGame.Policy policy;
+    private final Piece.Kind player;
+    private boolean syncing;
+    private int syncSamples;
+    private static final int MAX_SYNC_SAMPLES=24;
     private PracticeLoop round;
     private boolean paused, flipped;
     private float[] bounds;
@@ -35,9 +39,10 @@ public final class ScreenCoach {
     public ScreenCoach(EngineBridge engine, SearchSettings settings, Consumer<Runnable> post,
                        Display display, Piece.Kind turn, Piece.Kind player, PracticeGame.Policy policy) {
         this.engine=engine; this.settings=settings.copy(); this.post=post; this.display=display;
-        this.policy=policy; tracker=new PositionTracker(turn,player);
+        this.policy=policy; this.player=player; tracker=new PositionTracker(turn,player);
     }
     public boolean paused(){return paused;}
+    public boolean syncing(){return syncing;}
     public String reason(){return tracker.reason();}
     /** 当前给菜单展示的详细说明；暂停前写入，手动暂停不覆盖已报原因。 */
     public String detail(){return explain==null?"":explain;}
@@ -65,11 +70,12 @@ public final class ScreenCoach {
         halt("已暂停",reported!=null && !reported.isEmpty()?reported:"已手动暂停；点悬浮窗继续识别。");
     }
     private void halt(String message, String why){
-        paused=true;invalidate();tracker.discardPartial();cached=null;retries=0;status=null;
+        paused=true;syncing=false;invalidate();tracker.discardPartial();cached=null;retries=0;status=null;
         explain(why);
         tell(message);
     }
     public void resume(){
+        if(tracker.recovering()){beginSync();return;}
         if(!tracker.reason().isEmpty()){halt("需同步",tracker.reason());return;}
         paused=false;status=null;explain("已继续识别，等待棋盘稳定。");tell("等棋盘");
     }
@@ -93,6 +99,46 @@ public final class ScreenCoach {
         if(paused)return;
         flipped=blackBottom; bounds=corners.clone();
         handle(tracker.observe(cells,blackBottom,corners));
+    }
+
+    /** The foreground guide, unlike a static reader, can keep sampling while analysis is locked. */
+    public void capture(String cells,boolean blackBottom,float[] corners,String problem){
+        capture(cells,blackBottom,corners,problem,null);
+    }
+    public void capture(String cells,boolean blackBottom,float[] corners,String problem,Piece.Kind clock){
+        if(paused)return;
+        if(!syncing){
+            if(cells==null)missing(problem);
+            else {
+                flipped=blackBottom; bounds=corners.clone();
+                handle(tracker.observe(cells,blackBottom,corners,clock,true));
+            }
+            if(paused && tracker.recovering())beginSync();
+            return;
+        }
+        PositionTracker.Observation observation;
+        if(cells==null)observation=tracker.observeMissing(problem);
+        else {
+            flipped=blackBottom;bounds=corners.clone();
+            observation=tracker.observe(cells,blackBottom,corners,clock,true);
+        }
+        if(!tracker.recovering()){
+            syncing=false;handle(observation);return;
+        }
+        if(tracker.needsTurn() || ++syncSamples>=MAX_SYNC_SAMPLES){
+            halt("选轮次","未能唯一接续。点继续可重试；确认棋盘稳定后，选红走或黑走从当前盘重新记谱。");
+        }
+    }
+    private void beginSync(){
+        paused=false;syncing=true;syncSamples=0;confirming=true;
+        tracker.discardPartial();status=null;
+        explain("正在重新定位并核对最近的棋局，不必退出。轻点可暂停。" );tell("同步中");
+    }
+    /** Only an explicit user action may discard unverifiable history. */
+    public void chooseTurn(Piece.Kind turn){
+        if(!paused || (turn!=Piece.Kind.RED && turn!=Piece.Kind.BLACK))return;
+        tracker.reset(turn,player);
+        resume();
     }
     private void handle(PositionTracker.Observation observation){
         PositionTracker.State state=observation.state;
