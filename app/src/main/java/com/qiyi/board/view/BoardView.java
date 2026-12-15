@@ -37,11 +37,11 @@ public final class BoardView extends View implements BoardGeometry {
         void onPointTapped(int row, int col);
     }
 
-    /** 暖木色棋盘面（传统棋桌），与深木框形成层次，不用纹理。 */
-    private static final int COLOR_BOARD_BG = 0xFFFFE6BC;
-    private static final int COLOR_LINE = 0xFF5A4632;
-    private static final int COLOR_COORD = 0xFF6B5B45;
-    private static final int COLOR_BLACK_PIECE = 0xFF222222;
+    /** Real grid and pieces are drawn independently of the wood grain. */
+    private static final int COLOR_BOARD_BG = 0xFFFFE9C5;
+    private static final int COLOR_LINE = 0xFF84603F;
+    private static final int COLOR_COORD = 0xFF704D31;
+    private static final int COLOR_BLACK_PIECE = 0xFF192E29;
     private static final int COLOR_WHITE_PIECE = 0xFFFAFAFA;
     private static final int COLOR_PIECE_RING = 0xFF3C3C3C;
     private static final int COLOR_RED_PIECE = 0xFFA33320;
@@ -116,6 +116,9 @@ public final class BoardView extends View implements BoardGeometry {
         piecePaint.setStyle(Paint.Style.FILL);
 
         pieceTextPaint.setTextAlign(Paint.Align.CENTER);
+        pieceTextPaint.setTypeface(android.graphics.Typeface.SERIF);
+        river.setTypeface(android.graphics.Typeface.SERIF);
+        setClipToOutline(true);
 
         arrowPaint.setStyle(Paint.Style.STROKE);
         arrowPaint.setStrokeCap(Paint.Cap.ROUND);
@@ -336,7 +339,7 @@ public final class BoardView extends View implements BoardGeometry {
 
     private void computeGeometry() {
         BoardFrame f = frame();
-        linePaint.setStrokeWidth(Math.max(1.5f, f.cellSize() * 0.035f));
+        linePaint.setStrokeWidth(Math.max(1.3f, f.cellSize() * 0.022f));
         coordPaint.setTextSize(f.labelTextSize());
         arrowPaint.setStrokeWidth(Math.max(3f, f.cellSize() * 0.09f));
     }
@@ -368,6 +371,9 @@ public final class BoardView extends View implements BoardGeometry {
         float right = f.right();
         float bottom = f.bottom();
         // 横线：10 条
+        float framePad=cell*.072f;
+        linePaint.setStyle(Paint.Style.STROKE);
+        canvas.drawRect(f.left()-framePad,f.top()-framePad,right+framePad,bottom+framePad,linePaint);
         for (int r = 0; r < board.rows(); r++) {
             canvas.drawLine(f.left(), f.centerY(r), right, f.centerY(r), linePaint);
         }
@@ -388,6 +394,19 @@ public final class BoardView extends View implements BoardGeometry {
         canvas.drawLine(f.centerX(5), f.centerY(0), f.centerX(3), f.centerY(2), linePaint);
         canvas.drawLine(f.centerX(3), f.centerY(7), f.centerX(5), f.centerY(9), linePaint);
         canvas.drawLine(f.centerX(5), f.centerY(7), f.centerX(3), f.centerY(9), linePaint);
+        for(int rank=2;rank<=7;rank++){
+            if(rank==4 || rank==5)continue;
+            boolean cannon=rank==2 || rank==7;
+            for(int file=cannon?1:0;file<9;file+=cannon?6:2){
+                float x=f.centerX(file),y=f.centerY(rank);
+                for(int dx=-1;dx<=1;dx+=2)for(int dy=-1;dy<=1;dy+=2){
+                    if(x+dx*cell*.16f<f.left() || x+dx*cell*.16f>right)continue;
+                    float cornerX=x+dx*cell*.055f,cornerY=y+dy*cell*.055f;
+                    canvas.drawLine(cornerX,cornerY,x+dx*cell*.16f,cornerY,linePaint);
+                    canvas.drawLine(cornerX,cornerY,cornerX,y+dy*cell*.16f,linePaint);
+                }
+            }
+        }
         // 河界文字：钉在物理左右两半，不随视角镜像；字形本身不旋转，始终直立
         river.setColor(COLOR_COORD);
         river.setTextAlign(Paint.Align.CENTER);
@@ -430,7 +449,7 @@ public final class BoardView extends View implements BoardGeometry {
         float cell = cellSize();
         float radius = cell * (board.kind() == BoardKind.GOMOKU ? 0.44f : 0.43f);
         boolean isGomoku = board.kind() == BoardKind.GOMOKU;
-        pieceTextPaint.setTextSize(radius * 1.15f);
+        pieceTextPaint.setTextSize(radius * 1.23f);
         pieceTextPaint.getFontMetrics(pieceMetrics);
         float baselineOffset = (pieceMetrics.ascent + pieceMetrics.descent) / 2f;
         ring.setStyle(Paint.Style.STROKE);
@@ -453,13 +472,16 @@ public final class BoardView extends View implements BoardGeometry {
                     continue;
                 }
                 int ink = p.kind() == Piece.Kind.BLACK ? COLOR_BLACK_PIECE : COLOR_RED_PIECE;
-                piecePaint.setColor(0x99633818);
-                canvas.drawCircle(cx, cy + cell * 0.05f, radius, piecePaint);
+                piecePaint.setColor(0x4D61370F);
+                canvas.drawCircle(cx, cy + cell * 0.072f, radius, piecePaint);
+                piecePaint.setColor(0xFFC29151);
+                canvas.drawCircle(cx, cy + cell * 0.037f, radius, piecePaint);
                 piecePaint.setColor(COLOR_BOARD_BG);
                 canvas.drawCircle(cx, cy, radius, piecePaint);
-                ring.setColor(ink);
-                ring.setStrokeWidth(Math.max(1f, cell * 0.021f));
+                ring.setColor(0xFFB6844B);
+                ring.setStrokeWidth(Math.max(1f, cell * 0.014f));
                 canvas.drawCircle(cx, cy, radius, ring);
+                ring.setColor(ink);
                 canvas.drawCircle(cx, cy, radius * 0.84f, ring);
                 pieceTextPaint.setColor(ink);
                 float baseline = cy - baselineOffset;
@@ -491,8 +513,14 @@ public final class BoardView extends View implements BoardGeometry {
             float ux = dx / len;
             float uy = dy / len;
             float head = Math.max(cell * 0.28f, 12f);
-            float startX = x1 + ux * cell * 0.30f;
-            float startY = y1 + uy * cell * 0.30f;
+            if(a.colorArgb()==0xff007668){
+                ring.setStyle(Paint.Style.STROKE);ring.setColor(a.colorArgb());
+                ring.setStrokeWidth(Math.max(1f,cell*.04f));
+                canvas.drawCircle(x1,y1,cell*.47f,ring);
+                canvas.drawCircle(x2,y2,cell*.25f,ring);
+            }
+            float startX = x1 + ux * cell * 0.47f;
+            float startY = y1 + uy * cell * 0.47f;
             float endX = x2 - ux * cell * 0.20f;
             float endY = y2 - uy * cell * 0.20f;
             canvas.drawLine(startX, startY, endX, endY, arrowPaint);

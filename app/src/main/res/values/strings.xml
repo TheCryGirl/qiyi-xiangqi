@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <item type="id" name="studio_row_hook" />
     <string name="app_name">棋弈象棋</string>
     <string name="action_flip">翻转</string>
     <string name="action_notation">棋谱</string>
 
     <string name="table_title">棋弈 · 象棋</string>
-    <string name="table_title_format">棋弈 · %1$s</string>
+    <string name="table_title_format">棋弈%1$s</string>
     <string name="table_title_rule_format">棋弈 · %1$s · %2$s</string>
 
     <!-- 五子棋规则 -->

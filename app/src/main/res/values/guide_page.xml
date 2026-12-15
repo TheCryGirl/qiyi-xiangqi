@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="guide_page_local">本机识别　·　不保存画面</string>
+    <string name="guide_page_each">每局确认</string>
+    <string name="guide_page_options">识屏选项</string>
+    <string name="guide_page_risk">共享整个屏幕，可能包含通知及其他应用。</string>
+    <string name="guide_page_more">查看完整说明</string>
+    <string name="guide_page_board">棋盘识别</string>
+    <string name="guide_page_loop">防循环</string>
+    <string name="guide_page_think">每步思考</string>
+    <string name="guide_page_auto">混合识别</string>
+    <string name="guide_page_learn">通用模板</string>
+    <string name="guide_page_loop_0">保守</string>
+    <string name="guide_page_loop_1">均衡</string>
+    <string name="guide_page_loop_2">积极</string>
+    <string name="guide_page_pick_turn">请先选择现在轮到谁走</string>
+    <string name="guide_page_pick_ack">请先确认练习允许辅助</string>
+    <string name="guide_page_overlay">请先允许显示悬浮窗</string>
+    <string name="guide_page_no_picker">没有可用的图片选择器</string>
+    <string name="guide_page_overlay_settings">请在系统设置中允许棋弈象棋显示悬浮窗</string>
+    <string name="guide_page_need_template">请先选择标准开局截图并校准</string>
+    <string name="guide_page_need_notice">请允许通知，以便始终能从通知栏停止共享</string>
+    <string name="guide_page_no_capture">设备不支持系统屏幕共享</string>
+    <string name="guide_page_denied">未启动共享，请重新授权</string>
+    <string name="guide_page_resized">屏幕已改变，请重新校准</string>
+    <string name="guide_page_failed">共享启动失败，请检查权限</string>
+    <string name="guide_page_bad_photo">无法载入，请选本地完整截图</string>
+    <string name="guide_page_bad_ratio">请用与当前屏幕比例一致的完整截图</string>
+    <string name="guide_page_align">对齐标准开局 · 选择下方颜色</string>
+    <string name="guide_page_black">黑方在下</string>
+    <string name="guide_page_red">红方在下</string>
+    <string name="guide_page_cancel">取消</string>
+    <string name="guide_page_ready">模板已就绪。请保持相同布局和方向</string>
+    <string name="guide_page_bad_template">模板无效，请重新选择标准开局并校准</string>
+    <string name="guide_page_profile_title">选择棋盘样式</string>
+    <string name="guide_page_policy_title">防循环</string>
+    <string name="guide_page_notice_title">共享说明</string>
+    <string name="guide_page_red_dot">● 红方</string>
+    <string name="guide_page_black_dot">● 黑方</string>
+    <string name="guide_page_red_move">● 红方走</string>
+    <string name="guide_page_black_move">● 黑方走</string>
+    <string name="guide_page_idle">尚未共享</string>
+    <string name="guide_page_live">共享中</string>
+    <string name="guide_page_hold">已暂停 · 仍在共享</string>
+</resources>

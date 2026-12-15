@@ -1,9 +1,6 @@
 package com.qiyi.board;
 
 import android.content.Context;
-import android.content.res.ColorStateList;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.text.TextUtils;
@@ -30,6 +27,8 @@ import com.qiyi.board.engine.EngineInstaller;
 import com.qiyi.board.engine.UnavailableEngine;
 import com.qiyi.board.result.AnalysisFrames;
 import com.qiyi.board.view.TableChrome;
+import com.qiyi.board.view.Studio;
+import com.qiyi.board.view.StudioSettings;
 import com.qiyi.board.engine.EngineResult;
 import com.qiyi.board.engine.SearchRequest;
 import com.qiyi.board.engine.PositionValidator;
@@ -99,7 +98,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
     private TextView summaryText;
     private TextView nextText;
     private boolean dark;
-    private int ink, accent, soft, onAccent;
+    private int ink, accent;
     private boolean followRequested;
     private Button analyzeXiangqiButton;
     private Button analyzeGomokuButton;
@@ -144,6 +143,10 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
     private com.qiyi.board.engine.StopToken runningSearch;
     private long requestToken;
     private TableChrome tableChrome;
+    private Studio studio;
+    private StudioSettings settingsPage;
+    private boolean inSettings, editingEngine;
+    private TextView scoreText;
     private AnalysisFrames analysisFrames;
     private EngineBridge engine = new UnavailableEngine(SUPPORTED_KIND);
     private boolean preparingEngine;
@@ -196,7 +199,19 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_main);
+        LinearLayout shell=new LinearLayout(this);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        View table=getLayoutInflater().inflate(R.layout.activity_main,shell,false);
+        shell.addView(table,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));
+        setContentView(shell);
+        studio=new Studio(this);
+        studio.attach(shell,0,"设置",null);
+        settingsPage=new StudioSettings(this,studio,this::toggleTheme,
+                ()->openPanel(true),()->{selectTab(0);openPanel(false);},this::saveSearchSettings);
+        shell.addView(settingsPage.view(),2,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));
+        settingsPage.view().setVisibility(View.GONE);
+        studio.boardTabs(this::selectTab,findViewById(R.id.btn_practice));
+        studio.showTab(0);
         getWindow().setBackgroundDrawable(null);
 
         store = new SearchSettingsStore(this);
@@ -216,14 +231,10 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         statusText = findViewById(R.id.text_status);
         engineText = findViewById(R.id.text_engine);
         summaryText = findViewById(R.id.text_summary);
+        scoreText = findViewById(R.id.studio_score);
         nextText = findViewById(R.id.text_next);
-        dark = getPreferences(MODE_PRIVATE).getBoolean("dark", false);
+        dark = Studio.dark(this);
         findViewById(R.id.btn_theme).setOnClickListener(v -> toggleTheme());
-        findViewById(R.id.btn_practice).setOnClickListener(v -> startActivity(
-                new android.content.Intent(this, PracticeActivity.class)
-                        .putExtra(PracticeActivity.POSITION, Fen.encode(xiangqi))
-                        .putExtra(PracticeActivity.DARK, dark)
-                        .putExtra(PracticeActivity.FLIP, boardView.isFlipped())));
         resultTitle = findViewById(R.id.text_result_title);
         resultText = findViewById(R.id.text_result);
         palette = findViewById(R.id.palette);
@@ -252,7 +263,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         findViewById(R.id.btn_clear).setOnClickListener(v -> onClear());
         findViewById(R.id.btn_reset).setOnClickListener(v -> onReset());
         findViewById(R.id.btn_swap_side).setOnClickListener(v -> onSwapSide());
-        findViewById(R.id.btn_settings).setOnClickListener(v -> showSettingsDialog());
+        findViewById(R.id.btn_settings).setOnClickListener(v -> openPanel(false));
         findViewById(R.id.btn_toggle_result).setOnClickListener(v -> toggleResultPanel());
         paletteToggleButton = findViewById(R.id.btn_palette_toggle);
         paletteToggleButton.setOnClickListener(v -> togglePalette());
@@ -287,34 +298,71 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
 
         // 引擎数据（权重/配置）与本棋种引擎的装配放到后台线程，绝不占用主线程解压大权重
         prepareEngines();
+        if(savedInstanceState!=null && savedInstanceState.getBoolean("settingsTab"))selectTab(3);
+        else if(getIntent().getIntExtra(Studio.TAB,0)==3)selectTab(3);
+        getIntent().removeExtra(Studio.TAB);
+        getOnBackPressedDispatcher().addCallback(this,new androidx.activity.OnBackPressedCallback(true){
+            @Override public void handleOnBackPressed(){
+                if(inSettings)selectTab(0);
+                else moveTaskToBack(true);
+            }
+        });
+    }
+
+    private void selectTab(int tab){
+        if(tab<0 || tab>3)return;
+        if(tab==1 || tab==2){studio.open(tab);return;}
+        inSettings=tab==3;
+        if(inSettings && (runningSearch!=null || follow.active()))onStopSearch();
+        findViewById(R.id.root_layout).setVisibility(inSettings?View.GONE:View.VISIBLE);
+        settingsPage.view().setVisibility(inSettings?View.VISIBLE:View.GONE);
+        if(inSettings)settingsPage.render(settings);
+        studio.showTab(tab);
+    }
+
+    @Override protected void onNewIntent(android.content.Intent intent){
+        super.onNewIntent(intent);
+        selectTab(intent.getIntExtra(Studio.TAB,0));
+    }
+
+    @Override protected void onResume(){
+        super.onResume();
+        if(inSettings)settingsPage.render(settings);
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state){
+        state.putBoolean("settingsTab",inSettings);
+        super.onSaveInstanceState(state);
+    }
+
+    private void openPanel(boolean advanced){
+        editingEngine=advanced;
+        showSettingsDialog();
+    }
+
+    private void saveSearchSettings(SearchSettings next){
+        if(engine.isAvailable())next.clampToEngineLimits(engine.limits().maxThreads(),engine.limits().maxHashMb(),engine.limits().maxDepth());
+        settings=next;store.save(settings);tableChrome.updateBudget(settings);
+        stopRunningSearch();arrows.clear();follow.abort();updateEngineText();renderCandidates();updateFollowControls();
+        if(inSettings)settingsPage.render(settings);
+        else prewarmEngine();
     }
 
     private void toggleTheme() {
         dark = !dark;
-        getPreferences(MODE_PRIVATE).edit().putBoolean("dark", dark).apply();
+        getSharedPreferences(com.qiyi.board.settings.StudioPreferences.themeFile(getPackageName(),MainActivity.class.getName()),MODE_PRIVATE)
+                .edit().putBoolean("dark", dark).apply();
+        studio.refreshTheme();
         applyTableTheme();
+        if(inSettings)settingsPage.render(settings);
         updateStatus();
-    }
-
-    private GradientDrawable rounded(int fill, int radius) {
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor(fill);
-        shape.setCornerRadius(dp(radius));
-        return shape;
-    }
-
-    private void styleAction(Button button, int fill, int text) {
-        button.setBackgroundTintList(null);
-        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x26000000), rounded(fill, 12), null));
-        button.setTextColor(text);
     }
 
     private void applyTableTheme() {
         ink = getColor(dark ? R.color.night_ink : R.color.day_ink);
         accent = getColor(dark ? R.color.night_accent : R.color.day_accent);
-        soft = getColor(dark ? R.color.night_soft : R.color.day_soft);
-        onAccent = getColor(dark ? R.color.night_table : R.color.day_card);
         View root = findViewById(R.id.root_layout);
+        findViewById(R.id.studio_heading).setBackground(studio.peaks());
         int table = getColor(dark ? R.color.night_table : R.color.day_table);
         root.setBackgroundColor(table);
         if (android.os.Build.VERSION.SDK_INT < 35) {
@@ -325,16 +373,23 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
                 androidx.core.view.WindowCompat.getInsetsController(getWindow(), root);
         bars.setAppearanceLightStatusBars(!dark);
         bars.setAppearanceLightNavigationBars(!dark);
-        ((Button) findViewById(R.id.btn_theme)).setText(dark ? R.string.day : R.string.night);
-        ((android.widget.ImageButton) findViewById(R.id.btn_settings)).setColorFilter(ink);
+        Button nightSwitch=findViewById(R.id.btn_theme);
+        nightSwitch.setText(null);nightSwitch.setContentDescription(dark?"切换日间":"切换夜间");
+        nightSwitch.setPadding(dp(14),0,dp(14),0);
+        nightSwitch.setCompoundDrawables(studio.icon(dark?R.drawable.studio_ic_sun:R.drawable.studio_ic_moon,ink,20),null,null,null);
+        android.widget.ImageButton more=findViewById(R.id.btn_settings);
+        more.setImageDrawable(studio.icon(R.drawable.studio_ic_dots,ink,21));
+        more.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        more.setPadding(dp(12),dp(12),dp(12),dp(12));
+        more.setContentDescription("棋谱与局面管理");
         for (int id : new int[]{R.id.text_title, R.id.text_mode, R.id.btn_theme, R.id.btn_flip,
                 R.id.btn_undo, R.id.btn_palette_toggle, R.id.btn_notation, R.id.text_result_title,
                 R.id.text_next, R.id.text_result}) {
             TextView view = findViewById(id);
             view.setTextColor(ink);
         }
-        ((Button) findViewById(R.id.btn_practice)).setTextColor(accent);
-        summaryText.setTextColor(accent);
+        summaryText.setTextColor(ink);
+        scoreText.setTextColor(studio.jade);
         engineText.setTextColor(accent);
         tableChrome.apply(dark, R.id.btn_notation, R.id.text_mode, R.id.text_next);
         applyPrimaryButtonState(runningSearch != null);
@@ -352,15 +407,8 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         // 显式开启 edge-to-edge：Android 15 强制生效，这里同时兼容 14 及以下，
         // 保证「顶部棋种选项 / 底部按钮被状态栏与导航栏遮住」的问题在所有版本上一致修复。
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
-        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(
-                findViewById(R.id.root_layout), (view, insets) -> {
-                    androidx.core.graphics.Insets bars = insets.getInsets(
-                            androidx.core.view.WindowInsetsCompat.Type.systemBars()
-                                    | androidx.core.view.WindowInsetsCompat.Type.displayCutout());
-                    view.setPadding(bars.left + dp(8), bars.top + dp(8),
-                            bars.right + dp(8), bars.bottom + dp(8));
-                    return insets;
-                });
+        // The studio shell applies system insets once, including beneath the fixed tabs.
+        findViewById(R.id.root_layout).setPadding(dp(12),0,dp(12),dp(6));
     }
 
     private int dp(int value) {
@@ -456,7 +504,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
                 xiangqi.clearHistory();
             } catch (Fen.FenFormatException e) {
                 protectArchive = true;
-                new AlertDialog.Builder(this).setTitle("棋盘存档异常")
+                Studio.prompt(this).setTitle("棋盘存档异常")
                         .setMessage("原局面和棋谱已保留，自动保存已暂停。可在设置中确认用当前局面替换。")
                         .setPositiveButton("知道了", null).show();
                 xiangqi.setupInitialPosition();
@@ -1191,7 +1239,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
     }
 
     private void onClear() {
-        new AlertDialog.Builder(this)
+        Studio.prompt(this)
                 .setTitle("清空棋盘")
                 .setMessage(currentKind == BoardKind.XIANGQI
                         ? "将移除全部棋子（可撤销）。" : "将移除全部落子（可撤销）。")
@@ -1272,13 +1320,14 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         boolean red = currentKind == BoardKind.XIANGQI && board.sideToMove() == Piece.Kind.RED;
         boolean black = board.sideToMove() == Piece.Kind.BLACK;
         String side = currentKind == BoardKind.XIANGQI ? (red ? "红方" : "黑方") : (black ? "黑方" : "白方");
-        StringBuilder sb = new StringBuilder("轮到").append(side);
+        StringBuilder sb = new StringBuilder(side).append("走");
         if (currentKind == BoardKind.XIANGQI && xiangqiInteraction.hints().inCheck()) {
             sb.append("，被将军");
         }
         statusText.setText(getString(R.string.side_status, sb));
         statusText.setTextColor(red ? accent : ink);
-        ((TextView) findViewById(R.id.text_mode)).setText(isRuleBased() ? "规则对局" : "自由摆棋");
+        String mode=!isRuleBased()?"自由摆棋":moveLog.isEmpty() && Fen.initialFen().equals(Fen.encode(xiangqi))?"标准开局":"规则对局";
+        ((TextView) findViewById(R.id.text_mode)).setText(mode);
     }
 
     /** 当前工具模式短语，必须与真实状态一致。 */
@@ -1376,7 +1425,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         PositionValidator.Result valid = PositionValidator.validate(board);
         if (!valid.ok()) {
             if (manual) {
-                new AlertDialog.Builder(this)
+                Studio.prompt(this)
                         .setTitle("这个局面无法分析")
                         .setMessage(valid.message())
                         .setPositiveButton("知道了", null)
@@ -1396,7 +1445,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         if (engineFailure != null || !bridge.isAvailable()) {
             String reason = engineFailure != null ? engineFailure : bridge.unavailableReason();
             if (manual) {
-                new AlertDialog.Builder(this)
+                Studio.prompt(this)
                         .setTitle("引擎不可用")
                         .setMessage(reason
                                 + "\n\n因此不会显示着法、分数或胜率。摆棋功能不受影响。"
@@ -1496,7 +1545,9 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
                         resetSummary();
                         resultTitle.setText("分析结束（未得到结果）");
                         String reason = TextUtils.isEmpty(errorMessage) ? "引擎未返回可用结果" : errorMessage;
+                        scoreText.setText(null);
                         summaryText.setText("分析未完成，可重新尝试");
+                        nextText.setVisibility(View.VISIBLE);
                         nextText.setText(reason);
                         resultText.setText(getString(R.string.search_error, reason));
                         updateStatus();
@@ -1627,12 +1678,13 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
                 : XiangqiReview.summary(xiangqi, pick, state);
         String phase = searchStopped ? " · 已停止（不完整）" : runningSearch != null ? " · 分析中" : "";
         resultTitle.setText(getString(R.string.depth_header, review.depth, phase));
-        String label = state == PickText.State.FINISHED && pick.hasFinalMove() ? "最终" : "首选";
-        String headline = label + "  " + review.move + "     " + review.score;
+        String headline = review.move;
         if (pick.finalWasNoLegalMove()) headline = "无合法着法";
         else if (state == PickText.State.FINISHED && !pick.hasFinalMove()) headline = "无最终着法";
         summaryText.setText(followTitle == null ? headline : followTitle);
-        if (!expanded) nextText.setText(getString(R.string.continuation, review.continuation));
+        scoreText.setText(followTitle==null && !pick.finalWasNoLegalMove()?review.score:null);
+        nextText.setText(getString(R.string.continuation, review.continuation));
+        nextText.setVisibility(expanded?View.VISIBLE:View.GONE);
         if (!expanded) return;
         StringBuilder body = new StringBuilder();
         if (!review.ranks.isEmpty()) {
@@ -1691,8 +1743,8 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
                 continue;
             }
             list.add(new BoardArrow(seg[0], seg[1], seg[2], seg[3],
-                    String.valueOf(move.index()),
-                    move.primary() ? 0xFFE53935 : 0xFF9E9E9E));
+                    tableChrome.expanded()?String.valueOf(move.index()):null,
+                    move.primary() ? 0xff007668 : 0xFF756E62));
         }
         addPredictionArrow(list, kind, rows, cols);
         arrows.set(list);
@@ -1728,8 +1780,10 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
     }
 
     private void resetSummary() {
+        scoreText.setText(null);
+        nextText.setVisibility(tableChrome.expanded()?View.VISIBLE:View.GONE);
         resultTitle.setText(runningSearch == null ? "Pikafish   深度 —" : "Pikafish   分析中…");
-        summaryText.setText("首选  —     分值  —");
+        summaryText.setText(runningSearch==null?"等待分析":"正在计算首选…");
         nextText.setText("行棋方视角   ·   后续变化  —");
     }
 
@@ -1751,7 +1805,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
             renderCandidates();
             updateArrows();
         }
-        nextText.setVisibility(visible ? View.VISIBLE : View.GONE);
+        findViewById(R.id.text_budget).setVisibility(visible?View.GONE:View.VISIBLE);
         resizeBoardFrame(!visible);
         ((Button) findViewById(R.id.btn_toggle_result))
                 .setText(visible ? R.string.expand : R.string.collapse);
@@ -1764,7 +1818,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         View frame = findViewById(R.id.board_frame);
         LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) frame.getLayoutParams();
         int height = expanded ? Math.max(dp(180),
-                Math.min(Math.round(viewport.getWidth() * 0.975f), viewport.getHeight() - dp(310))) : dp(180);
+                Math.min(Math.round(viewport.getWidth() * 0.975f), viewport.getHeight() - dp(310))) : dp(300);
         float weight = expanded ? 0f : 1f;
         if (params.height == height && params.weight == weight) return;
         params.height = height;
@@ -1803,7 +1857,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         boolean active = follow.active();
         stopFollowButton.setText(active ? "停止跟随" : getString(R.string.follow));
         stopFollowButton.setSelected(active);
-        styleAction(stopFollowButton, active ? accent : soft, active ? onAccent : accent);
+        if(active)studio.primary(stopFollowButton);else studio.secondary(stopFollowButton);
     }
 
     /**
@@ -1841,6 +1895,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         updateFollowControls();
         updateStatus();
         resultTitle.setText("连续分析已停止");
+        scoreText.setText(null);
         summaryText.setText(reason);
         resultText.setText(getString(R.string.follow_error, reason));
         toast("连续分析已停止");
@@ -1857,10 +1912,13 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         }
         analyzeXiangqiButton.setText(searching ? R.string.action_stop : R.string.action_analyze);
         if (searching) {
+            analyzeXiangqiButton.setCompoundDrawables(null,null,null,null);
+            analyzeXiangqiButton.setGravity(Gravity.CENTER);
+            analyzeXiangqiButton.setPadding(dp(8),dp(9),dp(8),dp(9));
             analyzeXiangqiButton.setBackgroundResource(R.drawable.bg_button_stop);
             analyzeXiangqiButton.setTextColor(getColor(R.color.btn_stop_text));
         } else {
-            styleAction(analyzeXiangqiButton, accent, onAccent);
+            studio.primary(analyzeXiangqiButton);
         }
         analyzeXiangqiButton.setEnabled(true);
     }
@@ -1948,8 +2006,8 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
     private void showSettingsDialog() {
         final SearchSettings draft = settings.copy();
         // 先用对话框自己的主题构造，再拿它的 context 建内容视图
-        AlertDialog.Builder builder = new AlertDialog.Builder(this)
-                .setTitle(R.string.settings_title)
+        AlertDialog.Builder builder = Studio.prompt(this)
+                .setTitle(editingEngine?"引擎高级参数":"棋谱与局面管理")
                 .setNegativeButton("关闭", (d, w) -> dialog = null)
                 .setPositiveButton("保存参数", null);
         final AlertDialog alert = builder.create();
@@ -1963,11 +2021,12 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         int pad = dp(16);
         container.setPadding(pad, pad, pad, pad);
         // 显式深木底：所有动态视图的文字色都按这个底色选，不依赖系统对话框是深是浅
-        container.setBackgroundColor(getResources().getColor(R.color.panel_bg, getTheme()));
+        container.setBackgroundColor(studio.surface);
 
+        if (!editingEngine) {
         if (protectArchive) {
             Button replace = settingsButton("用当前局面替换异常存档");
-            replace.setOnClickListener(v -> new AlertDialog.Builder(this)
+            replace.setOnClickListener(v -> Studio.prompt(this)
                     .setTitle("确认替换原局面和棋谱？")
                     .setMessage("原来的异常记录将被覆盖，并恢复自动保存。")
                     .setNegativeButton("取消", null)
@@ -1978,13 +2037,6 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
                     }).show());
             container.addView(replace, fullWidth());
         }
-        Button theme = settingsButton(dark ? "切换至日间" : "切换至夜间");
-        theme.setOnClickListener(v -> {
-            toggleTheme();
-            theme.setText(dark ? "切换至日间" : "切换至夜间");
-        });
-        container.addView(theme, fullWidth());
-
         // 摆棋由工具栏直接进入。
 
         // —— 局面 ——
@@ -1999,8 +2051,9 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         flowRow.addView(swapBtn, weighted());
         Button resetBtn = settingsButton("标准开局");
         resetBtn.setOnClickListener(v -> {
-            onReset();
             dismissDialog();
+            Studio.prompt(this).setTitle("回到标准开局？").setMessage("将重新开始并清空当前棋谱。")
+                    .setNegativeButton("取消",null).setPositiveButton("重新开始",(d,w)->onReset()).show();
         });
         flowRow.addView(resetBtn, weighted());
         container.addView(flowRow);
@@ -2022,26 +2075,28 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         container.addView(notationBtn, fullWidth());
         TextView notationHint = new TextView(dialogContext);
         notationHint.setText(R.string.notation_hint);
-        notationHint.setTextColor(getResources().getColor(R.color.cream_text, getTheme()));
+        notationHint.setTextColor(studio.muted);
         notationHint.setTextSize(12f);
         container.addView(notationHint, fullWidth());
+
+        android.widget.ScrollView actions=new android.widget.ScrollView(dialogContext);
+        actions.addView(container);alert.setView(actions);
+        alert.setButton(AlertDialog.BUTTON_POSITIVE,"返回棋盘",(d,w)->{dialog=null;selectTab(0);});
+        alert.show();styleDialogChrome(alert);return;
+        }
 
         // 局面（FEN）的输入 / 导入 / 导出入口已整块移除：内部仍用 Fen 编码
         // （持久化、引擎局面文本、测试），只是不再暴露给用户操作。
 
         // —— 搜索参数 ——
-        container.addView(sectionLabel("搜索参数"));
         final TextView modeValue = new TextView(dialogContext);
-        modeValue.setTextColor(getResources().getColor(R.color.cream_text, getTheme()));
+        modeValue.setTextColor(studio.muted);
         final TabLayout modeTabs = new TabLayout(dialogContext);
         // TabLayout 自带浅色背景，深木底上会变成一条浅色带；必须显式给真实背景色
-        modeTabs.setBackgroundColor(getResources().getColor(R.color.panel_bg, getTheme()));
+        modeTabs.setBackgroundColor(studio.surface);
         // TabLayout 默认文字色来自主题，深木底上可能不可见：显式指定选中/未选中色
-        modeTabs.setSelectedTabIndicatorColor(
-                getResources().getColor(R.color.gold_text, getTheme()));
-        modeTabs.setTabTextColors(
-                getResources().getColor(R.color.cream_text, getTheme()),
-                getResources().getColor(R.color.gold_text, getTheme()));
+        modeTabs.setSelectedTabIndicatorColor(studio.accent);
+        modeTabs.setTabTextColors(studio.ink,studio.accent);
         modeTabs.addTab(modeTabs.newTab().setText("按时间"));
         modeTabs.addTab(modeTabs.newTab().setText("按深度"));
         modeTabs.selectTab(modeTabs.getTabAt(
@@ -2095,12 +2150,15 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         android.widget.ScrollView scroll = new android.widget.ScrollView(dialogContext);
         scroll.addView(container);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(getResources().getColor(R.color.panel_bg, getTheme()));
+        scroll.setBackgroundColor(studio.surface);
 
         alert.setView(scroll);
         alert.setButton(AlertDialog.BUTTON_NEGATIVE, "关闭", (d, w) -> dialog = null);
-        alert.setButton(AlertDialog.BUTTON_POSITIVE, "保存参数", (d, w) -> {
-            dialog = null;
+        alert.show();
+        alert.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            for(EditText field:new EditText[]{depthInput,timeInput,threadInput,hashInput,multiPvInput}){
+                if(parseInt(field,-1)<0){field.setError("请输入有效整数");field.requestFocus();return;}
+            }
             String error = SearchSettings.validate(
                     parseInt(depthInput, draft.depth()),
                     parseInt(timeInput, draft.moveTimeMs()),
@@ -2116,26 +2174,10 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
                     .setThreads(parseInt(threadInput, draft.threads()))
                     .setHashMb(parseInt(hashInput, draft.hashMb()))
                     .setMultiPv(parseInt(multiPvInput, draft.multiPv()));
-            // 已接入引擎时进一步收敛到引擎自报上限
-            EngineBridge bridge = engine;
-            if (bridge.isAvailable()) {
-                draft.clampToEngineLimits(bridge.limits().maxThreads(),
-                        bridge.limits().maxHashMb(), bridge.limits().maxDepth());
-            }
-            settings = draft;
-            tableChrome.updateBudget(settings);
-            store.save(settings);
-            // 重新保存搜索参数后，作废旧请求及旧预算下的显示快照。
-            stopRunningSearch();
-            arrows.clear();
-            follow.abort();
-            prewarmEngine();
-            updateEngineText();
-            renderCandidates();
-            updateFollowControls();
+            saveSearchSettings(draft);
+            dismissDialog();
             toast("已保存：" + settings.summary());
         });
-        alert.show();
         // 显示后再接管真实存在的标题/按钮视图：这三个区域用的是系统 dialog 主题，
         // 不受本 App colorSurface 影响，必须显式上色，否则就是白底浅金字。
         styleDialogChrome(alert);
@@ -2148,9 +2190,8 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
      * 找不到的视图按名字兜底查找，缺失时忽略（不影响功能）。
      */
     private void styleDialogChrome(AlertDialog alert) {
-        int panel = getResources().getColor(R.color.panel_bg, getTheme());
-        int gold = getResources().getColor(R.color.gold_text, getTheme());
-        int cream = getResources().getColor(R.color.cream_text, getTheme());
+        int panel=studio.surface, gold=studio.ink, cream=studio.jade;
+        if(alert.getWindow()!=null)alert.getWindow().setBackgroundDrawable(studio.shape(panel,22));
 
         TextView title = alert.findViewById(androidx.appcompat.R.id.alertTitle);
         if (title == null) {
@@ -2179,19 +2220,18 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
 
     /** 棋谱对话框：单步走子、整段重放、查看/清空记录。 */
     private void showNotationDialog() {
-        int cream = getResources().getColor(R.color.cream_text, getTheme());
-        int hint = getResources().getColor(R.color.btn_disabled_text, getTheme());
+        int cream=studio.ink, hint=studio.muted;
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(16);
         box.setPadding(pad, pad, pad, pad);
-        box.setBackgroundColor(getResources().getColor(R.color.panel_bg, getTheme()));
+        box.setBackgroundColor(studio.surface);
 
         TextView record = new TextView(this);
         if (!moveLog.isEmpty() && !RecordArchive.matchesStandard(xiangqi, moveLog)) {
             TextView origin = new TextView(this);
             origin.setText(R.string.partial_record);
-            origin.setTextColor(getColor(R.color.warn_text));
+            origin.setTextColor(studio.accent);
             box.addView(origin, fullWidth());
         }
         record.setText(recordText());
@@ -2259,7 +2299,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
 
         android.widget.ScrollView scroll = new android.widget.ScrollView(this);
         scroll.addView(box);
-        AlertDialog notationDialog = new AlertDialog.Builder(this)
+        AlertDialog notationDialog = Studio.prompt(this)
                 .setTitle("棋谱")
                 .setView(scroll)
                 .setNegativeButton("关闭", (d, w) -> dialog = null)
@@ -2289,7 +2329,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
     }
 
     private void showNotationError(String message) {
-        new AlertDialog.Builder(this)
+        Studio.prompt(this)
                 .setTitle("棋谱无法应用")
                 .setMessage(message == null ? "无法解析或走法不合法" : message)
                 .setPositiveButton("知道了", null)
@@ -2339,9 +2379,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
     private Button settingsButton(Context context, String text) {
         Button button = new Button(context);
         button.setText(text);
-        button.setBackgroundTintList(null);
-        button.setBackgroundResource(R.drawable.bg_button);
-        button.setTextColor(getResources().getColor(R.color.btn_text, getTheme()));
+        studio.secondary(button);
         button.setMinHeight(dp(48));
         button.setTextSize(14f);
         return button;
@@ -2368,7 +2406,9 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         edit.setText(value);
         edit.setGravity(Gravity.START);
         // 深木底对话框里必须显式给字色，否则系统默认深字在深底上看不见
-        edit.setTextColor(getResources().getColor(R.color.cream_text, getTheme()));
+        edit.setTextColor(studio.ink);
+        edit.setBackground(studio.shape(studio.paper,12));
+        edit.setPadding(dp(14),dp(9),dp(14),dp(9));edit.setMinHeight(dp(48));
         return edit;
     }
 
@@ -2376,7 +2416,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         TextView tv = new TextView(context);
         tv.setText(text);
         tv.setTextSize(13f);
-        tv.setTextColor(getResources().getColor(R.color.gold_text, getTheme()));
+        tv.setTextColor(studio.jade);
         int pad = (int) (getResources().getDisplayMetrics().density * 6);
         tv.setPadding(0, pad, 0, 0);
         return tv;
@@ -2414,6 +2454,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
             onStopSearch();
         }
         persistBoard();
+        Studio.prefs(this).edit().putBoolean("mainFlip",boardView.isFlipped()).apply();
         store.save(settings);
     }
 

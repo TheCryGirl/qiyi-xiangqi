@@ -17,7 +17,7 @@ import com.qiyi.board.R;
 import com.qiyi.board.engine.*;
 import com.qiyi.board.model.*;
 import com.qiyi.board.practice.PracticeGame;
-import com.qiyi.board.settings.SearchSettingsStore;
+import com.qiyi.board.view.Studio;
 import com.qiyi.board.vision.BoardReader;
 import com.qiyi.board.vision.TurnRing;
 import java.util.Arrays;
@@ -117,7 +117,7 @@ public final class GuideService extends Service {
             engine=EngineInstaller.create(this,BoardKind.XIANGQI);
             int side=intent.getIntExtra("side",0),turn=intent.getIntExtra("turn",-1),policy=intent.getIntExtra("policy",1);
             if(turn<0 || turn>1 || side<0 || side>2 || policy<0 || policy>2)throw new IllegalArgumentException("请确认轮次");
-            coach=new ScreenCoach(engine,new SearchSettingsStore(this).load(),main::post,overlay,
+            coach=new ScreenCoach(engine,Studio.guideSettings(this),main::post,overlay,
                     turn==0?Piece.Kind.RED:Piece.Kind.BLACK,side==0?null:side==1?Piece.Kind.RED:Piece.Kind.BLACK,
                     PracticeGame.Policy.values()[policy]);
             vision.post(()->{
@@ -158,7 +158,7 @@ public final class GuideService extends Service {
     }
     private Notification notification(){
         int flags=PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE;
-        PendingIntent open=PendingIntent.getActivity(this,1,new Intent(this,GuideActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP),flags);
+        PendingIntent open=PendingIntent.getActivity(this,1,new Intent(this,GuideActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT|Intent.FLAG_ACTIVITY_SINGLE_TOP),flags);
         PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,GuideService.class).setAction(STOP),flags);
         return new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_guide)
                 .setContentTitle(getString(R.string.guide_channel)).setOngoing(true).setOnlyAlertOnce(true)
@@ -222,7 +222,7 @@ public final class GuideService extends Service {
     }
     private void resync(){
         if(closed)return;
-        try{startActivity(new Intent(this,GuideActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP));}
+        try{startActivity(new Intent(this,GuideActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT|Intent.FLAG_ACTIVITY_SINGLE_TOP));}
         catch(RuntimeException ignored){Toast.makeText(this,"请回到棋弈重新启动",Toast.LENGTH_LONG).show();}
         end(null);
     }

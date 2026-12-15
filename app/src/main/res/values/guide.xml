@@ -1,9 +1,9 @@
 <resources>
     <string name="guide_entry">识屏指路　·　透明箭头  ›</string>
     <string name="guide_title">识屏指路</string>
-    <string name="guide_subtitle">你来走棋，箭头只提示方向</string>
+    <string name="guide_subtitle">看箭头　自己走</string>
     <string name="guide_modes">青绿箭头表示一选，橙色表示防循环变招。实际走子后清除箭头，对方应手并稳定后重新分析。</string>
-    <string name="guide_turn_title">启动时，轮到谁走？</string>
+    <string name="guide_turn_title">现在轮到谁走？</string>
     <string name="guide_side_title">为哪方提示？</string>
     <string name="guide_policy_title">防循环策略</string>
     <string name="guide_skin_title">棋盘样式</string>
@@ -15,7 +15,7 @@
     <string name="guide_capture_info">开启时需悬浮窗、通知和系统录屏授权。全屏共享会包含其他应用与通知，切换前请关闭敏感内容。画面只在本机内存处理，不存盘、不联网。暂停仅停止识别和分析，不结束系统共享；点停止可彻底退出。</string>
     <string name="guide_rules">仅用于明确允许实时提示的练习环境。样式匹配不能判断对手或平台授权，不用于真人竞技或禁止辅助的平台。</string>
     <string name="guide_ack">我已确认当前练习允许辅助，并了解共享范围</string>
-    <string name="guide_start">申请共享并启动</string>
+    <string name="guide_start">开始识屏</string>
     <string name="guide_grant">允许显示悬浮窗</string>
     <string name="guide_stop">停止识屏</string>
     <string name="guide_active">共享中 · 请切换到练习棋盘。轻点控制球暂停，长按拖动。重新校准需结束本次共享。</string>

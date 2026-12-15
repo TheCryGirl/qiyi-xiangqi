@@ -1,42 +1,69 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/guide_root"
     android:orientation="vertical" android:layout_width="match_parent" android:layout_height="match_parent">
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
-        <Button android:id="@+id/guide_back" style="@style/GuideChoice" android:layout_width="68dp" android:text="@string/practice_return"/>
-        <TextView style="@style/GuideLabel" android:layout_marginTop="0dp" android:layout_marginStart="12dp"
-            android:accessibilityHeading="true" android:textSize="22sp" android:text="@string/guide_title"/>
-    </LinearLayout>
-    <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:fillViewport="true">
-        <LinearLayout android:orientation="vertical" android:layout_width="match_parent" android:layout_height="wrap_content">
-            <TextView style="@style/GuideText" android:id="@+id/guide_status" android:text="@string/guide_ready" android:textStyle="bold"/>
-            <TextView style="@style/GuideText" android:text="@string/guide_subtitle" android:textSize="18sp"/>
-            <TextView style="@style/GuideText" android:text="@string/guide_modes"/>
-            <TextView style="@style/GuideLabel" android:text="@string/guide_skin_title"/>
-            <Button style="@style/GuideChoice" android:id="@+id/guide_profile" android:text="@string/guide_auto"/>
-            <Button style="@style/GuideChoice" android:id="@+id/guide_calibrate" android:visibility="gone" android:text="@string/guide_calibrate"/>
-            <TextView style="@style/GuideText" android:id="@+id/guide_help" android:text="@string/guide_help" android:visibility="gone"/>
-            <LinearLayout android:baselineAligned="false" android:layout_width="match_parent" android:layout_height="wrap_content">
-                <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical">
-                    <TextView style="@style/GuideLabel" android:text="@string/guide_turn_title"/>
-                    <Button style="@style/GuideChoice" android:id="@+id/guide_turn"/>
+    <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:fillViewport="true" android:scrollbars="none" android:overScrollMode="never">
+        <LinearLayout android:orientation="vertical" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingBottom="12dp">
+            <FrameLayout android:id="@+id/guide_hero" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="4dp" android:layout_marginBottom="18dp">
+                <ImageView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="center_vertical"
+                    android:adjustViewBounds="true" android:scaleType="fitCenter"
+                    android:src="@drawable/studio_guide_hero" android:importantForAccessibility="no"/>
+                <LinearLayout android:orientation="vertical" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_gravity="center_vertical" android:paddingVertical="12dp" android:gravity="center_vertical" android:paddingStart="18dp" android:paddingEnd="132dp">
+                    <TextView android:id="@+id/guide_status" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:layout_marginStart="16dp" android:text="@string/guide_ready" android:textSize="13sp" android:textColor="#F4EFE4"/>
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp"
+                        android:fontFamily="serif" android:text="@string/guide_subtitle" android:textSize="20sp" android:textStyle="bold" android:textColor="#F4EFE4"/>
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp"
+                        android:text="@string/guide_page_local" android:textSize="12sp" android:textColor="#D7E6DC"/>
                 </LinearLayout>
-                <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical">
-                    <TextView style="@style/GuideLabel" android:text="@string/guide_side_title"/>
-                    <Button style="@style/GuideChoice" android:id="@+id/guide_side"/>
-                </LinearLayout>
+            </FrameLayout>
+            <TextView android:id="@+id/guide_side_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="@string/guide_side_title" android:textSize="18sp" android:textStyle="bold"/>
+            <LinearLayout android:id="@+id/guide_side" android:orientation="horizontal" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginTop="10dp"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="22dp"
+                android:gravity="center_vertical">
+                <TextView android:id="@+id/guide_turn_title" android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_weight="1" android:text="@string/guide_turn_title" android:textSize="18sp" android:textStyle="bold"/>
+                <TextView android:id="@+id/guide_turn_hint" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="@string/guide_page_each" android:textSize="12sp"/>
             </LinearLayout>
-            <TextView style="@style/GuideLabel" android:text="@string/guide_policy_title"/>
-            <Button style="@style/GuideChoice" android:id="@+id/guide_policy"/>
-            <TextView style="@style/GuideText" android:text="@string/guide_wait"/>
-            <TextView style="@style/GuideText" android:text="@string/guide_capture_info" android:textSize="14sp"/>
-            <TextView style="@style/GuideText" android:text="@string/guide_rules" android:textSize="14sp" android:textColor="@color/day_accent"/>
-            <CheckBox android:id="@+id/guide_consent" android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:textColor="@color/day_ink" android:buttonTint="@color/day_accent" android:minHeight="52dp" android:text="@string/guide_ack"/>
+            <LinearLayout android:id="@+id/guide_turn" android:orientation="horizontal" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginTop="10dp"/>
+            <TextView android:id="@+id/guide_options_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="22dp" android:layout_marginBottom="10dp" android:text="@string/guide_page_options"
+                android:textSize="18sp" android:textStyle="bold"/>
+            <LinearLayout android:id="@+id/guide_options" android:orientation="vertical" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:paddingStart="4dp" android:paddingEnd="4dp">
+                <Button android:id="@+id/guide_profile" android:layout_width="match_parent" android:layout_height="wrap_content"/>
+                <View android:id="@+id/guide_rule_profile" android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginStart="46dp"/>
+                <Button android:id="@+id/guide_calibrate" android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="gone"/>
+                <TextView android:id="@+id/guide_help" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:visibility="gone" android:paddingStart="46dp" android:paddingTop="2dp" android:paddingBottom="8dp" android:textSize="12sp"/>
+                <View android:id="@+id/guide_rule_policy" android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginStart="46dp"/>
+                <Button android:id="@+id/guide_policy" android:layout_width="match_parent" android:layout_height="wrap_content"/>
+                <View android:id="@+id/guide_rule_budget" android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginStart="46dp"/>
+                <Button android:id="@+id/guide_budget" android:layout_width="match_parent" android:layout_height="wrap_content"/>
+            </LinearLayout>
+            <LinearLayout android:id="@+id/guide_setup" android:orientation="vertical" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginTop="16dp">
+                <TextView android:id="@+id/guide_risk" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="@string/guide_page_risk" android:textSize="13sp"/>
+                <TextView android:id="@+id/guide_more" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:minHeight="48dp" android:gravity="center_vertical" android:paddingTop="4dp" android:paddingBottom="4dp"
+                    android:text="@string/guide_page_more" android:textSize="13sp"/>
+                <CheckBox android:id="@+id/guide_consent" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp" android:minHeight="48dp" android:text="@string/guide_ack" android:textSize="14sp"/>
+            </LinearLayout>
         </LinearLayout>
     </ScrollView>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp">
-        <Button android:id="@+id/guide_stop" style="@style/PracticeAction" android:text="@string/guide_stop" />
-        <Button android:id="@+id/guide_start" style="@style/PracticeAction" android:layout_weight="1.8" android:text="@string/guide_start"
-            android:background="@drawable/bg_button_stop" android:textColor="@color/btn_stop_text" />
-    </LinearLayout>
+    <FrameLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="6dp" android:paddingBottom="8dp">
+        <Button android:id="@+id/guide_start" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/guide_start"/>
+        <Button android:id="@+id/guide_stop" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:visibility="gone" android:text="@string/guide_stop"/>
+    </FrameLayout>
 </LinearLayout>

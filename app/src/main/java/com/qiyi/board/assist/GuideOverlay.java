@@ -29,6 +29,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import com.qiyi.board.R;
 import com.qiyi.board.model.Piece;
+import com.qiyi.board.view.Studio;
 import java.util.function.Consumer;
 
 /** Main-thread only. The drawing surface never handles input; the small controls own their taps. */
@@ -157,7 +158,8 @@ public final class GuideOverlay implements ScreenCoach.Display {
             position = new WindowManager.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, TYPE_APPLICATION_OVERLAY,
                     FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
             position.gravity = Gravity.TOP | Gravity.START;
-            position.x = dp(8);
+            position.x = Studio.prefs(context).getBoolean("badgeRight",false)
+                    ?Math.max(dp(8),getResources().getDisplayMetrics().widthPixels-dp(128)):dp(8);
             position.y = dp(4);
             slop = ViewConfiguration.get(ui).getScaledTouchSlop();
             setOrientation(VERTICAL);
@@ -284,6 +286,7 @@ public final class GuideOverlay implements ScreenCoach.Display {
     }
 
     private static final class ArrowView extends View {
+        private final float lineScale;
         private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final int[] origin = new int[2];
         private String uci;
@@ -292,6 +295,11 @@ public final class GuideOverlay implements ScreenCoach.Display {
 
         ArrowView(Context context) {
             super(context);
+            lineScale=switch(Studio.prefs(context).getInt("stroke",1)){
+                case 0 -> .041f;
+                case 2 -> .071f;
+                default -> .055f;
+            };
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             pen.setStyle(Paint.Style.STROKE);
             pen.setStrokeCap(Paint.Cap.ROUND);
@@ -311,7 +319,7 @@ public final class GuideOverlay implements ScreenCoach.Display {
             canvas.translate(g.fromX, g.fromY);
             canvas.rotate((float) Math.toDegrees(Math.atan2(dy, dx)));
             pen.setColor(alternate ? 0xFFFF7800 : 0xFF00B79F);
-            pen.setStrokeWidth(g.cell * 0.055f);
+            pen.setStrokeWidth(g.cell * lineScale);
             float ring = 0.40f * g.cell, gap = 0.23f * g.cell;
             canvas.drawCircle(0, 0, ring, pen);
             float pitch = length / g.intervals;

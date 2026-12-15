@@ -35,4 +35,30 @@
         <item name="colorAccent">@color/gold_text</item>
         <item name="android:textColorTertiary">@color/cream_text</item>
     </style>
+    <style name="StudioDayDialog" parent="ThemeOverlay.MaterialComponents.MaterialAlertDialog">
+        <item name="colorSurface">@color/day_card</item>
+        <item name="colorOnSurface">@color/day_ink</item>
+        <item name="android:windowBackground">@color/day_card</item>
+        <item name="android:colorBackground">@color/day_card</item>
+        <item name="colorBackgroundFloating">@color/day_card</item>
+        <item name="android:textColorPrimary">@color/day_ink</item>
+        <item name="android:textColorSecondary">@color/day_muted</item>
+        <item name="colorControlNormal">@color/day_muted</item>
+        <item name="colorControlActivated">@color/day_accent</item>
+        <item name="colorPrimary">@color/day_accent</item>
+        <item name="colorAccent">@color/day_accent</item>
+    </style>
+    <style name="StudioNightDialog" parent="ThemeOverlay.MaterialComponents.MaterialAlertDialog">
+        <item name="colorSurface">@color/night_card</item>
+        <item name="colorOnSurface">@color/night_ink</item>
+        <item name="android:windowBackground">@color/night_card</item>
+        <item name="android:colorBackground">@color/night_card</item>
+        <item name="colorBackgroundFloating">@color/night_card</item>
+        <item name="android:textColorPrimary">@color/night_ink</item>
+        <item name="android:textColorSecondary">@color/night_muted</item>
+        <item name="colorControlNormal">@color/night_muted</item>
+        <item name="colorControlActivated">@color/night_accent</item>
+        <item name="colorPrimary">@color/night_accent</item>
+        <item name="colorAccent">@color/night_accent</item>
+    </style>
 </resources>

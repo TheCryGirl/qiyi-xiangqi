@@ -6,9 +6,6 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.view.*;
 import android.widget.*;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowCompat;
-import androidx.core.view.WindowInsetsCompat;
 import com.qiyi.board.R;
 
 /** Local overlay: no WindowManager overlay or permission outside this Activity. */
@@ -20,25 +17,25 @@ public final class PracticePanel {
     private boolean dragged;
     private final float scale;
     private int opacity;
+    private final Activity host;
 
     public PracticePanel(Activity host, boolean dark) {
+        this.host=host;
         root=host.findViewById(R.id.practice_root);
         scroll=host.findViewById(R.id.practice_scroll);
         panel=host.findViewById(R.id.controller);
         scale=host.getResources().getDisplayMetrics().density;
+        root.setPadding(dp(10),0,dp(10),dp(8));
+        theme(dark);
+        install();
+    }
+    public void theme(boolean dark){
         int surface=host.getColor(dark?R.color.night_card:R.color.day_card);
         int table=host.getColor(dark?R.color.night_table:R.color.day_table);
         int ink=host.getColor(dark?R.color.night_ink:R.color.day_ink);
         int accent=host.getColor(dark?R.color.night_accent:R.color.day_accent);
         int soft=host.getColor(dark?R.color.night_soft:R.color.day_soft);
         root.setBackgroundColor(table);
-        WindowCompat.setDecorFitsSystemWindows(host.getWindow(),false);
-        var bars=WindowCompat.getInsetsController(host.getWindow(),root);
-        bars.setAppearanceLightStatusBars(!dark);bars.setAppearanceLightNavigationBars(!dark);
-        ViewCompat.setOnApplyWindowInsetsListener(root,(view,insets)->{
-            var p=insets.getInsets(WindowInsetsCompat.Type.systemBars()|WindowInsetsCompat.Type.displayCutout());
-            view.setPadding(p.left+dp(10),p.top+dp(6),p.right+dp(10),p.bottom+dp(8));return insets;
-        });
         for(int id:new int[]{R.id.back,R.id.standard,R.id.photo,R.id.flip,R.id.undo,R.id.settings,R.id.analyze,
                 R.id.play_one,R.id.record,R.id.start,R.id.pause,R.id.stop,R.id.collapse,R.id.handle}) {
             Button b=host.findViewById(id);
@@ -53,6 +50,8 @@ public final class PracticePanel {
         }
         host.findViewById(R.id.report_card).setBackground(shape(surface,18));
         panel.setBackground(shape(surface,18));
+    }
+    private void install(){
         panel.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
             int bottom=v.getHeight()+dp(12);
             if(scroll.getPaddingBottom()!=bottom)scroll.setPadding(0,0,0,bottom);

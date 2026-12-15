@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="practice_hero_title">从一盘棋开始</string>
+    <string name="practice_hero_sub">独立练习，不改原局</string>
+    <string name="practice_mode_title">对练方式</string>
+    <string name="practice_start_title">起始局面</string>
+    <string name="practice_option_title">对练选项</string>
+    <string name="practice_begin">开始对练</string>
+    <string name="practice_change">更换</string>
+    <string name="practice_import">导入</string>
+    <string name="practice_think">每步思考</string>
+    <string name="practice_loop">防循环</string>
+    <string name="practice_source_standard">标准开局</string>
+    <string name="practice_source_main">主棋盘局面</string>
+    <string name="practice_source_photo">赛后截图</string>
+    <string name="practice_help_title">人机对练</string>
+    <string name="practice_help">独立练习桌，不改原局。选择执红、执黑或双 AI，从标准开局、进入时的主盘或赛后截图开始。点「开始对练」后才会准备引擎并进入棋盘；返回准备页会暂停，局面和棋谱都保留。</string>
+    <string name="practice_think_follow">沿用主棋桌</string>
+    <string name="practice_setup_status">准备对练 · 点开始后才准备引擎</string>
+</resources>

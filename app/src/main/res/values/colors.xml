@@ -39,18 +39,18 @@
     <color name="panel_bg">#4A3423</color>
 
     <!-- 棋桌主题独立于系统夜间模式；棋盘始终为浅木色。 -->
-    <color name="day_table">#FFF7EF</color>
-    <color name="day_card">#FFFFFF</color>
-    <color name="day_ink">#2F2522</color>
-    <color name="day_accent">#A43624</color>
-    <color name="day_soft">#F9E5DE</color>
-    <color name="night_table">#281F1D</color>
-    <color name="night_card">#3A2C28</color>
-    <color name="night_ink">#FFF4ED</color>
-    <color name="night_accent">#FFAF92</color>
-    <color name="night_soft">#55362E</color>
+    <color name="day_table">#F7F6F0</color>
+    <color name="day_card">#FFFEFA</color>
+    <color name="day_ink">#1F302C</color>
+    <color name="day_accent">#B03627</color>
+    <color name="day_soft">#FBEAE3</color>
+    <color name="night_table">#13231F</color>
+    <color name="night_card">#20332D</color>
+    <color name="night_ink">#F7F4E9</color>
+    <color name="night_accent">#FFAB92</color>
+    <color name="night_soft">#50342E</color>
     <color name="board_start">#F8E2BD</color>
     <color name="board_end">#EDC592</color>
-    <color name="day_muted">#765951</color>
-    <color name="night_muted">#E4C3B7</color>
+    <color name="day_muted">#58695F</color>
+    <color name="night_muted">#B9CDC3</color>
 </resources>

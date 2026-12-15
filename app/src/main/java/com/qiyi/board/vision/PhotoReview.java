@@ -10,6 +10,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.qiyi.board.R;
 import com.qiyi.board.model.Piece;
 import com.qiyi.board.view.BoardView;
+import com.qiyi.board.view.Studio;
 import java.io.IOException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
@@ -70,10 +71,10 @@ public final class PhotoReview {
     private int availableHeight() {return Math.max(dp(150), Math.min(dp(570), Math.round(host.getWindow().getDecorView().getHeight()*.48f)));}
     private LinearLayout column() {
         LinearLayout l=new LinearLayout(host);l.setOrientation(LinearLayout.VERTICAL);
-        l.setPadding(dp(14),dp(8),dp(14),dp(8));l.setBackgroundColor(host.getColor(R.color.panel_bg));return l;
+        l.setPadding(dp(14),dp(8),dp(14),dp(8));l.setBackgroundColor(host.getColor(Studio.dark(host)?R.color.night_card:R.color.day_card));return l;
     }
     private TextView hint(LinearLayout l,String text) {
-        TextView t=new TextView(host);t.setTextColor(host.getColor(R.color.cream_text));t.setTextSize(14);
+        TextView t=new TextView(host);t.setTextColor(host.getColor(Studio.dark(host)?R.color.night_ink:R.color.day_ink));t.setTextSize(14);
         t.setPadding(0,dp(5),0,dp(5));t.setText(text);l.addView(t);return t;
     }
     private ScrollView scroll(View child){ScrollView s=new ScrollView(host);s.addView(child);return s;}
@@ -85,7 +86,7 @@ public final class PhotoReview {
         CalibrationView grid=new CalibrationView(host,image);
         if(corners!=null)grid.setCorners(corners[0],corners[1],corners[2],corners[3]);
         body.addView(grid,-1,availableHeight());
-        dialog=new AlertDialog.Builder(host).setTitle(title).setView(scroll(body))
+        dialog=Studio.prompt(host).setTitle(title).setView(scroll(body))
                 .setPositiveButton("重新识别",(d,w)->scan(null,grid.corners()))
                 .setNegativeButton("取消",(d,w)->abandon()).setOnCancelListener(d->abandon()).show();
     }
@@ -99,11 +100,11 @@ public final class PhotoReview {
         RadioGroup turns=new RadioGroup(host);turns.setOrientation(LinearLayout.HORIZONTAL);body.addView(turns);
         for(Piece.Kind side:new Piece.Kind[]{Piece.Kind.RED,Piece.Kind.BLACK}) {
             RadioButton b=new RadioButton(host);b.setId(View.generateViewId());b.setText(side==Piece.Kind.RED?"红方走":"黑方走");
-            b.setTextColor(host.getColor(R.color.cream_text));b.setOnClickListener(v->draft.turn(side));turns.addView(b,0,dp(48));
+            b.setTextColor(host.getColor(Studio.dark(host)?R.color.night_ink:R.color.day_ink));b.setOnClickListener(v->draft.turn(side));turns.addView(b,0,dp(48));
             ((LinearLayout.LayoutParams)b.getLayoutParams()).weight=1;
         }
         Button orientation=new androidx.appcompat.widget.AppCompatButton(host,null,0);
-        orientation.setBackgroundResource(R.drawable.bg_button);orientation.setTextColor(host.getColor(R.color.btn_text));
+        new Studio(host).secondary(orientation);
         orientation.setMinHeight(dp(48));body.addView(orientation,-1,-2);
         Runnable draw=()->{
             board.setBoard(draft.preview());board.setFlipped(draft.blackBottom());
@@ -117,11 +118,11 @@ public final class PhotoReview {
         board.setOnBoardTouchListener((row,col)->{
             int r=draft.blackBottom()?9-row:row, c=draft.blackBottom()?8-col:col;
             String[] names={"空位","红帅","红仕","红相","红马","红车","红炮","红兵","黑将","黑士","黑象","黑马","黑车","黑炮","黑卒"};
-            new AlertDialog.Builder(host).setTitle("确认此处的棋子").setItems(names,(d,n)->{
+            Studio.prompt(host).setTitle("确认此处的棋子").setItems(names,(d,n)->{
                 draft.edit(r,c,".KABNRCPkabnrcp".charAt(n));draw.run();
             }).setNegativeButton("返回",null).show();
         });
-        dialog=new AlertDialog.Builder(host).setTitle("核对识别局面").setView(scroll(body))
+        dialog=Studio.prompt(host).setTitle("核对识别局面").setView(scroll(body))
                 .setPositiveButton("载入练习",null).setNegativeButton("取消",(d,w)->abandon())
                 .setNeutralButton("校准",(d,w)->calibrate(result.corners,"校准棋盘"))
                 .setOnCancelListener(d->abandon()).show();

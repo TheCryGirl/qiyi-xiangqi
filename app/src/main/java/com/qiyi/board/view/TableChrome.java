@@ -82,28 +82,29 @@ public final class TableChrome {
         int ink = host.getColor(dark ? R.color.night_ink : R.color.day_ink);
         int accent = host.getColor(dark ? R.color.night_accent : R.color.day_accent);
         int card = host.getColor(dark ? R.color.night_card : R.color.day_card);
-        int soft = host.getColor(dark ? R.color.night_soft : R.color.day_soft);
         int muted = host.getColor(dark ? R.color.night_muted : R.color.day_muted);
-        int onAccent = host.getColor(dark ? R.color.night_table : R.color.day_card);
         host.findViewById(R.id.panel_result).setBackground(surface(card, 18));
-        host.findViewById(R.id.move_tools).setBackground(surface(card, 14));
-        host.findViewById(R.id.action_dock).setBackground(surface(card, 18));
-        host.findViewById(R.id.position_status).setBackground(surface(soft, 12));
         TextView seal = host.findViewById(R.id.text_seal);
-        seal.setTextColor(onAccent);
-        seal.setBackground(surface(accent, 9));
+        seal.setText(null);
+        seal.setBackgroundResource(R.drawable.studio_seal);
         for (int id : new int[]{R.id.btn_undo, R.id.btn_flip, R.id.btn_palette_toggle, gameTool}) {
             TextView tool = host.findViewById(id);
-            androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(tool, ColorStateList.valueOf(accent));
+            androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(tool, ColorStateList.valueOf(ink));
+            int icon=id==R.id.btn_undo?R.drawable.studio_ic_undo:id==R.id.btn_flip?R.drawable.studio_ic_flip:
+                    id==R.id.btn_palette_toggle?R.drawable.studio_ic_setup:R.drawable.studio_ic_book;
+            android.graphics.drawable.Drawable glyph=androidx.appcompat.content.res.AppCompatResources.getDrawable(host,icon).mutate();
+            glyph.setTint(ink);glyph.setBounds(0,0,Math.round(density*20),Math.round(density*20));
+            boolean roomy=host.getResources().getConfiguration().screenWidthDp>=370 && host.getResources().getConfiguration().fontScale<=1.12f;
+            tool.setCompoundDrawables(roomy?glyph:null,roomy?null:glyph,null,null);
             tool.setTextColor(ink);
         }
         for (int id : new int[]{R.id.btn_theme, R.id.btn_toggle_result}) {
             TextView button = host.findViewById(id);
             button.setBackgroundTintList(null);
-            button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x20000000), surface(soft, 12), null));
-            button.setTextColor(accent);
+            button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x20000000), surface(0, 12), null));
+            button.setTextColor(dark?0xff95dfc3:0xff184f43);
         }
-        ((TextView) host.findViewById(modeId)).setTextColor(accent);
+        ((TextView) host.findViewById(modeId)).setTextColor(muted);
         ((TextView) host.findViewById(secondaryId)).setTextColor(muted);
         budget.setTextColor(muted);
         activity.setIndeterminateTintList(ColorStateList.valueOf(accent));

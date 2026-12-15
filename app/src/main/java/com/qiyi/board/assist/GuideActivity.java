@@ -3,9 +3,11 @@ package com.qiyi.board.assist;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Point;
+import android.graphics.Typeface;
 import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Build;
@@ -15,12 +17,9 @@ import android.view.View;
 import android.widget.*;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowCompat;
-import androidx.core.view.WindowInsetsCompat;
 import com.qiyi.board.R;
+import com.qiyi.board.view.Studio;
 import com.qiyi.board.vision.CalibrationView;
 import com.qiyi.board.vision.PhotoLoader;
 import java.util.concurrent.ExecutorService;
@@ -35,92 +34,148 @@ public final class GuideActivity extends AppCompatActivity {
             new ActivityResultContracts.StartActivityForResult(),this::selected);
     private final ActivityResultLauncher<String> notifications=registerForActivityResult(
             new ActivityResultContracts.RequestPermission(),this::notificationResult);
+    private Studio ui;
+    private SharedPreferences prefs;
     private TextView status;
     private CheckBox consent;
-    private Button start,calibrate;
+    private Button start,stop,calibrate,profileButton,policyButton,budget;
+    private LinearLayout setup;
     private int side,turn=-1,policy=1,profile;
-    private boolean requesting,learning;
+    private boolean requesting,learning,painted;
     private TemplateBoard learned;
     private Point sampleSize;
     private final Runnable poll=new Runnable(){
         @Override public void run(){update();status.postDelayed(this,1000);}
     };
-    private boolean wasRunning;
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);setContentView(R.layout.activity_guide);
-        View root=findViewById(R.id.guide_root);root.setBackgroundColor(getColor(R.color.day_table));
-        WindowCompat.setDecorFitsSystemWindows(getWindow(),false);
-        var bars=WindowCompat.getInsetsController(getWindow(),root);
-        bars.setAppearanceLightStatusBars(true);bars.setAppearanceLightNavigationBars(true);
-        int pad=Math.round(getResources().getDisplayMetrics().density*14);
-        ViewCompat.setOnApplyWindowInsetsListener(root,(view,insets)->{
-            var p=insets.getInsets(WindowInsetsCompat.Type.systemBars()|WindowInsetsCompat.Type.displayCutout());
-            view.setPadding(p.left+pad,p.top+pad/2,p.right+pad,p.bottom+pad/2);return insets;
-        });
+        ui=new Studio(this);
+        prefs=getSharedPreferences("studio",MODE_PRIVATE);
+        profile=clamp(prefs.getInt("profile",0),0,1);
+        side=clamp(prefs.getInt("side",0),0,2);
+        policy=clamp(prefs.getInt("policy",1),0,2);
         status=findViewById(R.id.guide_status);consent=findViewById(R.id.guide_consent);
         consent.setSaveEnabled(false);
-        start=findViewById(R.id.guide_start);calibrate=findViewById(R.id.guide_calibrate);
-        findViewById(R.id.guide_back).setOnClickListener(v->finish());
-        findViewById(R.id.guide_stop).setOnClickListener(v->{
-            stopService(new Intent(this,GuideService.class));consent.setChecked(false);status.setText(R.string.guide_ready);
-        });
-        findViewById(R.id.guide_profile).setOnClickListener(v->choose("选择棋盘样式",new String[]{getString(R.string.guide_auto),getString(R.string.guide_learn)},profile,i->{profile=i;learned=null;}));
-        findViewById(R.id.guide_turn).setOnClickListener(v->choose("当前行棋方",choices(R.array.guide_turns),turn,i->turn=i));
-        findViewById(R.id.guide_side).setOnClickListener(v->choose("我的执方",choices(R.array.guide_sides),side,i->side=i));
-        findViewById(R.id.guide_policy).setOnClickListener(v->choose("防循环",choices(R.array.guide_policies),policy,i->policy=i));
+        start=findViewById(R.id.guide_start);stop=findViewById(R.id.guide_stop);
+        calibrate=findViewById(R.id.guide_calibrate);
+        profileButton=findViewById(R.id.guide_profile);policyButton=findViewById(R.id.guide_policy);
+        budget=findViewById(R.id.guide_budget);setup=findViewById(R.id.guide_setup);
+        ui.attach((LinearLayout)findViewById(R.id.guide_root),1,getString(R.string.guide_title),()->explain(false));
+        profileButton.setOnClickListener(v->choose(R.string.guide_page_profile_title,new String[]{getString(R.string.guide_auto),getString(R.string.guide_learn)},profile,i->{
+            profile=i;learned=null;prefs.edit().putInt("profile",i).apply();
+        }));
+        policyButton.setOnClickListener(v->choose(R.string.guide_page_policy_title,choices(R.array.guide_policies),policy,i->{
+            policy=i;prefs.edit().putInt("policy",i).apply();
+        }));
+        budget.setOnClickListener(v->ui.chooseGuideBudget(this::paint));
         calibrate.setOnClickListener(v->{
             try {photo.launch(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_LOCAL_ONLY,true));}
-            catch(RuntimeException e){message("没有可用的图片选择器");}
+            catch(RuntimeException e){message(R.string.guide_page_no_picker);}
         });
+        findViewById(R.id.guide_more).setOnClickListener(v->explain(true));
         start.setOnClickListener(v->begin());
-        labels();update();
+        stop.setOnClickListener(v->{
+            stopService(new Intent(this,GuideService.class));consent.setChecked(false);paint();update();
+        });
+        getOnBackPressedDispatcher().addCallback(this,new androidx.activity.OnBackPressedCallback(true){
+            @Override public void handleOnBackPressed(){ui.open(0);}
+        });
+        paint();update();
     }
+    private int clamp(int value,int min,int max){return Math.max(min,Math.min(max,value));}
     private String[] choices(int id){return getResources().getStringArray(id);}
-    private void labels(){
-        ((Button)findViewById(R.id.guide_profile)).setText(profile==0?R.string.guide_auto:R.string.guide_learn);
-        ((Button)findViewById(R.id.guide_side)).setText(choices(R.array.guide_sides)[side]);
-        ((Button)findViewById(R.id.guide_turn)).setText(turn<0?"选择行棋方":choices(R.array.guide_turns)[turn]);
-        ((Button)findViewById(R.id.guide_policy)).setText(choices(R.array.guide_policies)[policy]);
-        calibrate.setVisibility(profile==0?View.GONE:View.VISIBLE);
-        findViewById(R.id.guide_help).setVisibility(profile==0?View.GONE:View.VISIBLE);
-        calibrate.setText(learned==null?getString(R.string.guide_calibrate):getString(R.string.guide_calibrated,learned.blackBottom()?"黑方":"红方"));
+    private void paint(){
+        LinearLayout root=findViewById(R.id.guide_root);
+        root.setBackgroundColor(ui.paper);
+        ui.label(status,false);status.setTextColor(0xFFF4EFE4);
+        View hero=findViewById(R.id.guide_hero);
+        hero.setBackground(ui.shape(0xff184f43,20));hero.setClipToOutline(true);
+        styleLine(R.id.guide_side_title,0);
+        styleLine(R.id.guide_turn_title,0);
+        styleLine(R.id.guide_turn_hint,2);
+        styleLine(R.id.guide_options_title,0);
+        styleLine(R.id.guide_risk,2);
+        TextView risk=findViewById(R.id.guide_risk);
+        risk.setCompoundDrawables(ui.icon(R.drawable.studio_ic_shield,ui.jade,19),null,null,null);
+        risk.setCompoundDrawablePadding(ui.dp(8));
+        styleLine(R.id.guide_more,3);
+        styleLine(R.id.guide_help,2);
+        ui.card(findViewById(R.id.guide_options));
+        rule(R.id.guide_rule_profile);rule(R.id.guide_rule_policy);rule(R.id.guide_rule_budget);
+        ui.row(profileButton,getString(R.string.guide_page_board),profile==0?getString(R.string.guide_page_auto):getString(R.string.guide_page_learn),"target");
+        ui.row(policyButton,getString(R.string.guide_page_loop),loopName(),"loop");
+        ui.row(budget,getString(R.string.guide_page_think),ui.guideBudget(),"clock");
+        ui.row(calibrate,"校准开局",learned==null?"选择截图":(learned.blackBottom()?"已校准 · 黑方在下":"已校准 · 红方在下"),"target");
+        ui.segments((LinearLayout)findViewById(R.id.guide_side),new String[]{choices(R.array.guide_sides)[0],getString(R.string.guide_page_red_dot),getString(R.string.guide_page_black_dot)},side,i->{
+            side=i;prefs.edit().putInt("side",i).apply();
+        });
+        ui.segments((LinearLayout)findViewById(R.id.guide_turn),new String[]{getString(R.string.guide_page_red_move),getString(R.string.guide_page_black_move)},turn,i->turn=i);
+        consent.setTextColor(ui.ink);consent.setButtonTintList(android.content.res.ColorStateList.valueOf(ui.accent));
+        ((TextView)findViewById(R.id.guide_more)).setTextColor(ui.jade);
+        ui.primary(start);ui.secondary(stop);
+        boolean template=profile==1;
+        findViewById(R.id.guide_rule_profile).setVisibility(template?View.VISIBLE:View.GONE);
+        calibrate.setVisibility(template?View.VISIBLE:View.GONE);
+        findViewById(R.id.guide_help).setVisibility(template?View.VISIBLE:View.GONE);
+        if(template)((TextView)findViewById(R.id.guide_help)).setText(R.string.guide_help);
+        painted=true;
     }
-    private void choose(String title,String[] values,int selection,java.util.function.IntConsumer apply){
-        new AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(values,selection,(d,i)->{
-            apply.accept(i);labels();d.dismiss();
-        }).setNegativeButton("取消",null).show();
+    private void styleLine(int id,int kind){
+        TextView view=findViewById(id);
+        view.setTextColor(kind==0||kind==3?ui.ink:ui.muted);
+        view.setTypeface(kind==0?Typeface.DEFAULT_BOLD:Typeface.DEFAULT);
+        if(kind==3)view.getPaint().setUnderlineText(true);
+    }
+    private void rule(int id){findViewById(id).setBackgroundColor(ui.divider);}
+    private String loopName(){
+        return getString(policy==0?R.string.guide_page_loop_0:policy==2?R.string.guide_page_loop_2:R.string.guide_page_loop_1);
+    }
+    private void choose(int title,String[] values,int selection,java.util.function.IntConsumer apply){
+        Studio.prompt(this).setTitle(title).setSingleChoiceItems(values,selection,(d,i)->{
+            apply.accept(i);paint();d.dismiss();
+        }).setNegativeButton(R.string.guide_page_cancel,null).show();
+    }
+    private void explain(boolean full){
+        ui.dialog(getString(full?R.string.guide_page_notice_title:R.string.guide_title),
+                getString(R.string.guide_modes)+"\n\n"+getString(R.string.guide_capture_info)+"\n\n"+getString(R.string.guide_rules)+"\n\n"+getString(R.string.guide_wait));
     }
     private void update(){
         boolean active=GuideService.running;
-        if(active)status.setText(GuideService.suspended?R.string.guide_paused:R.string.guide_active);
-        else if(wasRunning)status.setText(R.string.guide_ready);
-        wasRunning=active;
-        for(int id:new int[]{R.id.guide_start,R.id.guide_turn,R.id.guide_side,R.id.guide_policy,R.id.guide_profile,R.id.guide_calibrate,R.id.guide_consent})
-            findViewById(id).setEnabled(!active && !requesting && !learning);
-        findViewById(R.id.guide_stop).setEnabled(active);
-        start.setText(Settings.canDrawOverlays(this)?R.string.guide_start:R.string.guide_grant);
+        if(active)status.setText(GuideService.suspended?R.string.guide_page_hold:R.string.guide_page_live);
+        else status.setText(R.string.guide_page_idle);
+        boolean locked=active||requesting||learning;
+        start.setVisibility(active?View.GONE:View.VISIBLE);
+        stop.setVisibility(active?View.VISIBLE:View.GONE);
+        setup.setVisibility(active?View.GONE:View.VISIBLE);
+        for(View view:new View[]{findViewById(R.id.guide_turn),findViewById(R.id.guide_side),policyButton,profileButton,calibrate,budget,consent}){
+            view.setEnabled(!locked);
+            if(view instanceof LinearLayout group)for(int i=0;i<group.getChildCount();i++)group.getChildAt(i).setEnabled(!locked);
+        }
+        stop.setEnabled(active);
+        String label=getString(Settings.canDrawOverlays(this)?R.string.guide_start:R.string.guide_grant);
+        if(!label.contentEquals(start.getText())){start.setText(label);ui.primary(start);}
     }
-    private void message(String text){status.setText(text);Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
+    private void message(int text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
     private void selected(androidx.activity.result.ActivityResult result){
         if(result.getResultCode()!=Activity.RESULT_OK || result.getData()==null)return;
-        Uri uri=result.getData().getData();learning=true;learned=null;labels();update();
+        Uri uri=result.getData().getData();learning=true;learned=null;paint();update();
         io.execute(()->{
             try {
                 Bitmap source=PhotoLoader.load(getContentResolver(),uri);
                 runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()){learning=false;update();align(source);}});
-            } catch(Exception e){runOnUiThread(()->{if(!isDestroyed()){learning=false;update();message("无法载入，请选本地完整截图");}});}
+            } catch(Exception e){runOnUiThread(()->{if(!isDestroyed()){learning=false;update();message(R.string.guide_page_bad_photo);}});}
         });
     }
     private void align(Bitmap image){
         Point size=GuideService.screen(this);
-        if(Math.abs(image.getWidth()*(double)size.y/image.getHeight()/size.x-1)>.015){message("请用与当前屏幕比例一致的完整截图");return;}
+        if(Math.abs(image.getWidth()*(double)size.y/image.getHeight()/size.x-1)>.015){message(R.string.guide_page_bad_ratio);return;}
         CalibrationView view=new CalibrationView(this,image);
         int h=Math.max(180,Math.round(getWindow().getDecorView().getHeight()*.54f));
         FrameLayout body=new FrameLayout(this);body.addView(view,-1,h);
-        new AlertDialog.Builder(this).setTitle("对齐标准开局 · 选择下方颜色").setView(body)
-                .setNegativeButton("取消",null)
-                .setNeutralButton("黑方在下",(d,w)->learn(image,view.corners(),size,true))
-                .setPositiveButton("红方在下",(d,w)->learn(image,view.corners(),size,false)).show();
+        Studio.prompt(this).setTitle(R.string.guide_page_align).setView(body)
+                .setNegativeButton(R.string.guide_page_cancel,null)
+                .setNeutralButton(R.string.guide_page_black,(d,w)->learn(image,view.corners(),size,true))
+                .setPositiveButton(R.string.guide_page_red,(d,w)->learn(image,view.corners(),size,false)).show();
     }
     private void learn(Bitmap image,float[] corners,Point size,boolean flipped){
         learning=true;update();
@@ -131,19 +186,20 @@ public final class GuideActivity extends AppCompatActivity {
                 int[] pixels=new int[frame.x*frame.y];scaled.getPixels(pixels,0,frame.x,0,0,frame.x,frame.y);
                 float[] calibrated=FramePixels.scale(corners,image.getWidth(),image.getHeight(),frame.x,frame.y);
                 TemplateBoard template=TemplateBoard.learn(pixels,frame.x,frame.y,calibrated,flipped);
-                runOnUiThread(()->{if(!isDestroyed()){learned=template;sampleSize=size;learning=false;labels();update();message("模板已就绪。请保持相同布局和方向");}});
-            }catch(RuntimeException|OutOfMemoryError ex){runOnUiThread(()->{if(!isDestroyed()){learning=false;update();message("模板无效，请重新选择标准开局并校准");}});}
+                runOnUiThread(()->{if(!isDestroyed()){learned=template;sampleSize=size;learning=false;paint();update();message(R.string.guide_page_ready);}});
+            }catch(RuntimeException|OutOfMemoryError ex){runOnUiThread(()->{if(!isDestroyed()){learning=false;update();message(R.string.guide_page_bad_template);}});}
         });
     }
     private void begin(){
         if(GuideService.running||requesting||learning)return;
         if(!Settings.canDrawOverlays(this)){
             try {startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())));}
-            catch(RuntimeException e){message("请在系统设置中允许棋弈象棋显示悬浮窗");}return;
+            catch(RuntimeException e){message(R.string.guide_page_overlay_settings);}
+            message(R.string.guide_page_overlay);return;
         }
-        if(turn<0){message("请先指定启动时的行棋方");return;}
-        if(profile==1 && (learned==null || !GuideService.screen(this).equals(sampleSize))){message("请先选择标准开局截图并校准");return;}
-        if(!consent.isChecked()){message("请阅读并确认练习场景和共享范围");return;}
+        if(turn<0){message(R.string.guide_page_pick_turn);return;}
+        if(profile==1 && (learned==null || !GuideService.screen(this).equals(sampleSize))){message(R.string.guide_page_need_template);return;}
+        if(!consent.isChecked()){message(R.string.guide_page_pick_ack);return;}
         requesting=true;update();
         if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
             notifications.launch(Manifest.permission.POST_NOTIFICATIONS);return;
@@ -153,30 +209,35 @@ public final class GuideActivity extends AppCompatActivity {
     private void notificationResult(boolean allowed){
         if(!requesting)return;
         if(!allowed || !getSystemService(android.app.NotificationManager.class).areNotificationsEnabled()){
-            requesting=false;update();message("请允许通知，以便始终能从通知栏停止共享");return;
+            requesting=false;update();message(R.string.guide_page_need_notice);return;
         }
         try {
             MediaProjectionManager mgr=getSystemService(MediaProjectionManager.class);
             Intent prompt=Build.VERSION.SDK_INT>=34?mgr.createScreenCaptureIntent(
                     android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay()):mgr.createScreenCaptureIntent();
             capture.launch(prompt);
-        }catch(RuntimeException e){requesting=false;update();message("设备不支持系统屏幕共享");}
+        }catch(RuntimeException e){requesting=false;update();message(R.string.guide_page_no_capture);}
     }
     private void granted(androidx.activity.result.ActivityResult result){
         boolean valid=requesting && consent.isChecked() && !GuideService.running;
         requesting=false;consent.setChecked(false);update();
-        if(!valid || result.getResultCode()!=RESULT_OK || result.getData()==null){message("未启动共享，请重新授权");return;}
-        if(profile==1 && !GuideService.screen(this).equals(sampleSize)){message("屏幕已改变，请重新校准");return;}
+        if(!valid || result.getResultCode()!=RESULT_OK || result.getData()==null){message(R.string.guide_page_denied);return;}
+        if(profile==1 && !GuideService.screen(this).equals(sampleSize)){message(R.string.guide_page_resized);return;}
         try {
             GuideService.start(this,result.getData(),side,turn,policy,profile==1?learned:null);
-            learned=null;turn=-1;labels();wasRunning=true;status.setText(R.string.guide_active);
-        }catch(RuntimeException e){message("共享启动失败，请检查权限");}
+            learned=null;turn=-1;paint();status.setText(R.string.guide_page_live);
+        }catch(RuntimeException e){message(R.string.guide_page_failed);}
     }
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);
-        turn=-1;consent.setChecked(false);labels();update();
+        if(!intent.hasExtra(Studio.TAB)){turn=-1;consent.setChecked(false);}
+        paint();update();
     }
-    @Override protected void onResume(){super.onResume();poll.run();}
+    @Override protected void onResume(){
+        super.onResume();
+        if(painted && Studio.dark(this)!=ui.dark)ui.refreshTheme();
+        paint();poll.run();
+    }
     @Override protected void onPause(){status.removeCallbacks(poll);super.onPause();}
     @Override protected void onDestroy(){io.shutdownNow();super.onDestroy();}
 }
