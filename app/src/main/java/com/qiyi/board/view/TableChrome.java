@@ -98,7 +98,7 @@ public final class TableChrome {
             tool.setCompoundDrawables(roomy?glyph:null,roomy?null:glyph,null,null);
             tool.setTextColor(ink);
         }
-        for (int id : new int[]{R.id.btn_theme, R.id.btn_toggle_result}) {
+        for (int id : new int[]{R.id.btn_theme, R.id.btn_toggle_result, R.id.btn_fullscreen}) {
             TextView button = host.findViewById(id);
             button.setBackgroundTintList(null);
             button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x20000000), surface(0, 12), null));

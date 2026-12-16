@@ -47,8 +47,9 @@ public final class StudioSettings {
             LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(MATCH_PARENT,Math.max(1,ui.dp(1)));
             p.setMargins(ui.dp(49),0,ui.dp(14),0);group.addView(rule,p);
         }
-        Button b=new androidx.appcompat.widget.AppCompatButton(host,null,0);
-        b.setOnClickListener(v->tap.run());ui.row(b,label,value,icon);group.addView(b,MATCH_PARENT,WRAP_CONTENT);
+        OptionRow row=new OptionRow(host);
+        row.setOnClickListener(v->tap.run());ui.row(row,label,value,icon);
+        group.addView(row,MATCH_PARENT,WRAP_CONTENT);
     }
     public void render(SearchSettings settings){
         int y=scroll.getScrollY();content.removeAllViews();
@@ -69,7 +70,7 @@ public final class StudioSettings {
         title("棋谱与帮助");
         row("folder","棋谱与局面管理","",records);
         row("help","使用帮助","",()->ui.dialog("棋弈使用帮助","棋盘　点棋子，再点落点。摆棋用于编辑局面；棋谱可输入、复制或重放。\n\n识屏　先确认轮次和提示方，再授权共享。点悬浮球暂停或停止。请仅用于允许辅助的练习。\n\n对练　选执方和起点后开始。切换页面自动暂停，不改主棋盘。\n\n设置　默认时间和深度用于主棋桌。识屏和对练可单独设置，或选择沿用主棋桌。"));
-        row("info","关于棋弈","3.3.0",()->ui.dialog("棋弈象棋 3.3.0","本地试用版 · Android 10 及以上\nPikafish / GPLv3\n\n棋谱与偏好保存在本机。识屏由系统逐次授权，暂停不会结束共享，用完请点停止。\n\n本软件非引擎官方产品，NNUE 权重再分发授权尚未确认。"));
+        row("info","关于棋弈","3.4.0",()->ui.dialog("棋弈象棋 3.4.0","本地试用版 · Android 10 及以上\nPikafish / GPLv3\n\n棋谱回放使用副本，不改变当前棋局。棋谱与偏好保存在本机。识屏由系统逐次授权，暂停不会结束共享，用完请点停止。\n\n本软件非引擎官方产品，NNUE 权重再分发授权尚未确认。"));
         scroll.post(()->scroll.scrollTo(0,y));
     }
     private void pick(String title,String[] entries,int current,java.util.function.IntConsumer save){

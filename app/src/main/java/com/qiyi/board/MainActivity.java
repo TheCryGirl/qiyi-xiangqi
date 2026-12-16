@@ -1,16 +1,23 @@
 package com.qiyi.board;
 
 import android.content.Context;
+import android.app.Dialog;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.RadioGroup;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -38,6 +45,7 @@ import com.qiyi.board.model.BoardArrow;
 import com.qiyi.board.model.BoardKind;
 import com.qiyi.board.model.ChineseNotation;
 import com.qiyi.board.model.RecordArchive;
+import com.qiyi.board.model.ReplayImport;
 import com.qiyi.board.model.Fen;
 import com.qiyi.board.model.GomokuBoard;
 import com.qiyi.board.model.GomokuPlacement;
@@ -57,6 +65,7 @@ import com.qiyi.board.settings.SearchSettings;
 import com.qiyi.board.settings.SearchSettingsStore;
 import com.qiyi.board.view.BoardFrame;
 import com.qiyi.board.view.BoardView;
+import com.qiyi.board.view.OptionRow;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -145,7 +154,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
     private TableChrome tableChrome;
     private Studio studio;
     private StudioSettings settingsPage;
-    private boolean inSettings, editingEngine;
+    private boolean inSettings, editingEngine, boardFullscreen;
     private TextView scoreText;
     private AnalysisFrames analysisFrames;
     private EngineBridge engine = new UnavailableEngine(SUPPORTED_KIND);
@@ -199,6 +208,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Studio.noWindowAnimations(this);
         LinearLayout shell=new LinearLayout(this);
         shell.setOrientation(LinearLayout.VERTICAL);
         View table=getLayoutInflater().inflate(R.layout.activity_main,shell,false);
@@ -220,7 +230,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         boardView = findViewById(R.id.board_view);
         tableChrome = new TableChrome(this);
         tableChrome.adapt(1.16f, () -> {
-            boardView.setReviewMode(tableChrome.expanded() && !tableChrome.wide());
+            boardView.setReviewMode(!boardFullscreen && tableChrome.expanded() && !tableChrome.wide());
             resizeBoardFrame(tableChrome.expanded());
         });
         tableChrome.updateBudget(settings);
@@ -259,7 +269,8 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
 
         findViewById(R.id.btn_undo).setOnClickListener(v -> onUndo());
         findViewById(R.id.btn_flip).setOnClickListener(v -> boardView.setFlipped(!boardView.isFlipped()));
-        findViewById(R.id.btn_notation).setOnClickListener(v -> showNotationDialog());
+        findViewById(R.id.btn_notation).setOnClickListener(v -> showNotationCenter());
+        findViewById(R.id.btn_fullscreen).setOnClickListener(v -> setBoardFullscreen(!boardFullscreen));
         findViewById(R.id.btn_clear).setOnClickListener(v -> onClear());
         findViewById(R.id.btn_reset).setOnClickListener(v -> onReset());
         findViewById(R.id.btn_swap_side).setOnClickListener(v -> onSwapSide());
@@ -298,36 +309,61 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
 
         // 引擎数据（权重/配置）与本棋种引擎的装配放到后台线程，绝不占用主线程解压大权重
         prepareEngines();
-        if(savedInstanceState!=null && savedInstanceState.getBoolean("settingsTab"))selectTab(3);
-        else if(getIntent().getIntExtra(Studio.TAB,0)==3)selectTab(3);
+        int entryTab=(savedInstanceState!=null && savedInstanceState.getBoolean("settingsTab"))?3
+                : getIntent().getIntExtra(Studio.TAB,0);
+        int entryDirection=getIntent().getIntExtra(Studio.DIRECTION,0);
+        if(entryTab==3)selectTab(3,false);
         getIntent().removeExtra(Studio.TAB);
+        if(entryDirection!=0)studio.animateContentIn(entryDirection);
         getOnBackPressedDispatcher().addCallback(this,new androidx.activity.OnBackPressedCallback(true){
             @Override public void handleOnBackPressed(){
-                if(inSettings)selectTab(0);
+                if(boardFullscreen)setBoardFullscreen(false);
+                else if(inSettings)selectTab(0);
                 else moveTaskToBack(true);
             }
         });
     }
 
     private void selectTab(int tab){
+        selectTab(tab,true);
+    }
+
+    private void selectTab(int tab,boolean animate){
         if(tab<0 || tab>3)return;
         if(tab==1 || tab==2){studio.open(tab);return;}
+        if(boardFullscreen)setBoardFullscreen(false);
         inSettings=tab==3;
         if(inSettings && (runningSearch!=null || follow.active()))onStopSearch();
         findViewById(R.id.root_layout).setVisibility(inSettings?View.GONE:View.VISIBLE);
         settingsPage.view().setVisibility(inSettings?View.VISIBLE:View.GONE);
         if(inSettings)settingsPage.render(settings);
         studio.showTab(tab);
+        if(animate)studio.animateContentIn(tab==3?1:-1);
     }
 
     @Override protected void onNewIntent(android.content.Intent intent){
         super.onNewIntent(intent);
-        selectTab(intent.getIntExtra(Studio.TAB,0));
+        int tab=intent.getIntExtra(Studio.TAB,0);
+        int direction=intent.getIntExtra(Studio.DIRECTION,0);
+        selectTab(tab,false);
+        if(direction!=0 && (tab==0 || tab==3))studio.animateContentIn(direction);
     }
 
     @Override protected void onResume(){
         super.onResume();
+        if(boardFullscreen)Studio.hideSystemBars(this,true);
         if(inSettings)settingsPage.render(settings);
+    }
+
+    @Override public void onWindowFocusChanged(boolean focus){
+        super.onWindowFocusChanged(focus);
+        if(focus && boardFullscreen)Studio.hideSystemBars(this,true);
+    }
+
+    @Override public void onConfigurationChanged(android.content.res.Configuration newConfig){
+        super.onConfigurationChanged(newConfig);
+        if(boardFullscreen)Studio.hideSystemBars(this,true);
+        getWindow().getDecorView().requestApplyInsets();
     }
 
     @Override protected void onSaveInstanceState(Bundle state){
@@ -408,7 +444,13 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         // 保证「顶部棋种选项 / 底部按钮被状态栏与导航栏遮住」的问题在所有版本上一致修复。
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         // The studio shell applies system insets once, including beneath the fixed tabs.
-        findViewById(R.id.root_layout).setPadding(dp(12),0,dp(12),dp(6));
+        applyBoardRootPadding();
+    }
+
+    private void applyBoardRootPadding() {
+        View root = findViewById(R.id.root_layout);
+        if (boardFullscreen) root.setPadding(0, 0, 0, 0);
+        else root.setPadding(dp(12), 0, dp(12), dp(6));
     }
 
     private int dp(int value) {
@@ -1796,7 +1838,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
     private void toggleResultPanel() {
         View scroll = findViewById(R.id.scroll_result);
         boolean visible = scroll.getVisibility() == View.VISIBLE;
-        boardView.setReviewMode(!visible && !tableChrome.wide());
+        boardView.setReviewMode(!visible && !tableChrome.wide() && !boardFullscreen);
         scroll.setVisibility(visible ? View.GONE : View.VISIBLE);
         // Recompute from the current model, never from cached text from another round.
         // A failure has no pick; keep its explanation when opening the panel.
@@ -1811,19 +1853,38 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
                 .setText(visible ? R.string.expand : R.string.collapse);
     }
 
+    /** The board is width-driven; review mode narrows it in the view, not via leftover height. */
     private void resizeBoardFrame(boolean expanded) {
         if (tableChrome.wide()) return;
-        // 长 PV 不挤压棋盘；分屏或安全区变化后以实际可用视口为准。
-        View viewport = findViewById(R.id.table_scroll);
         View frame = findViewById(R.id.board_frame);
         LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) frame.getLayoutParams();
-        int height = expanded ? Math.max(dp(180),
-                Math.min(Math.round(viewport.getWidth() * 0.975f), viewport.getHeight() - dp(310))) : dp(300);
-        float weight = expanded ? 0f : 1f;
+        int height = ViewGroup.LayoutParams.WRAP_CONTENT;
+        float weight = 0f;
         if (params.height == height && params.weight == weight) return;
         params.height = height;
         params.weight = weight;
         frame.setLayoutParams(params);
+    }
+
+    private void setBoardFullscreen(boolean on) {
+        if (boardFullscreen == on) return;
+        boardFullscreen = on;
+        findViewById(R.id.studio_heading).setVisibility(on ? View.GONE : View.VISIBLE);
+        studio.setFullscreen(on);
+        applyBoardRootPadding();
+        Button toggle = findViewById(R.id.btn_fullscreen);
+        toggle.setText(on ? "退出" : "全屏");
+        toggle.setContentDescription(on ? "退出全屏" : "进入全屏");
+        boardView.setReviewMode(on ? false : tableChrome.expanded() && !tableChrome.wide());
+        Studio.hideSystemBars(this, on);
+        resizeBoardFrame(tableChrome.expanded());
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            boardView.animate().cancel();
+            boardView.setAlpha(0.78f);
+            boardView.animate().alpha(1f).setDuration(180).start();
+        } else {
+            boardView.setAlpha(1f);
+        }
     }
 
     /** 桌面唯一的主操作按钮：不搜索时「分析」，搜索中变成「停止」。 */
@@ -2215,6 +2276,263 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
         View content = alert.findViewById(android.R.id.content);
         if (content != null && content.getParent() instanceof View) {
             ((View) content.getParent()).setBackgroundColor(panel);
+        }
+    }
+
+    /** 棋谱中心：底部面板，默认只显示入口，不把所有输入框堆在一起。 */
+    private void showNotationCenter() {
+        Dialog sheet = new Dialog(this, Studio.dark(this) ? R.style.StudioNightDialog : R.style.StudioDayDialog);
+        sheet.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        GradientDrawable bg = studio.shape(studio.surface, 22);
+        int corner = dp(22);
+        bg.setCornerRadii(new float[]{corner, corner, corner, corner, 0, 0, 0, 0});
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(14), dp(8), dp(14), dp(16));
+        View grip = new View(this);
+        grip.setBackground(studio.shape(studio.divider, 2));
+        LinearLayout.LayoutParams gripLp = new LinearLayout.LayoutParams(dp(36), dp(4));
+        gripLp.gravity = Gravity.CENTER_HORIZONTAL;
+        gripLp.topMargin = dp(4);
+        gripLp.bottomMargin = dp(8);
+        content.addView(grip, gripLp);
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = new TextView(this);
+        title.setText("棋谱中心");
+        title.setTextSize(18f);
+        title.setTextColor(studio.ink);
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        head.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView close = new TextView(this);
+        close.setText("关闭");
+        close.setTextSize(14f);
+        close.setTextColor(studio.jade);
+        close.setGravity(Gravity.CENTER);
+        close.setMinHeight(dp(48));
+        close.setPadding(dp(12), 0, dp(12), 0);
+        close.setClickable(true);
+        close.setOnClickListener(v -> sheet.dismiss());
+        head.addView(close);
+        content.addView(head);
+
+        String[] labels = {"复盘当前棋局", "粘贴棋谱复盘", "输入单步走法", "复制当前棋谱"};
+        String[] symbols = {"play", "book", "setup", "info"};
+        Runnable[] actions = {this::openCurrentReplay, this::showReplayPasteDialog,
+                this::showSingleMoveDialog, this::copyRecord};
+        for (int i = 0; i < labels.length; i++) {
+            if (i > 0) addNotationDivider(content);
+            OptionRow row = new OptionRow(this);
+            studio.row(row, labels[i], "", symbols[i]);
+            Runnable action = actions[i];
+            row.setOnClickListener(v -> {
+                sheet.dismiss();
+                action.run();
+            });
+            content.addView(row, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        addNotationDivider(content);
+        TextView clear = new TextView(this);
+        clear.setText("清空棋谱记录");
+        clear.setTextSize(15f);
+        clear.setTextColor(studio.accent);
+        clear.setGravity(Gravity.CENTER);
+        clear.setMinHeight(dp(52));
+        clear.setClickable(true);
+        clear.setOnClickListener(v -> {
+            sheet.dismiss();
+            confirmClearRecord();
+        });
+        content.addView(clear, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        CappedScrollView scroll = new CappedScrollView(this,
+                Math.round(getResources().getDisplayMetrics().heightPixels * 0.78f));
+        scroll.setBackground(bg);
+        scroll.setClipToOutline(true);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scroll.addView(content, new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        sheet.setContentView(scroll, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        Window win = sheet.getWindow();
+        if (win != null) {
+            win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            WindowManager.LayoutParams lp = win.getAttributes();
+            lp.width = WindowManager.LayoutParams.MATCH_PARENT;
+            lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
+            lp.gravity = Gravity.BOTTOM;
+            lp.dimAmount = 0.45f;
+            win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            win.setAttributes(lp);
+        }
+        sheet.show();
+    }
+
+    private void addNotationDivider(LinearLayout group) {
+        View line = new View(this);
+        line.setBackgroundColor(studio.divider);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
+        p.setMargins(dp(49), 0, 0, 0);
+        group.addView(line, p);
+    }
+
+    private void openCurrentReplay() {
+        if (moveLog.isEmpty()) {
+            toast("还没有可回放的着法");
+            return;
+        }
+        if (!RecordArchive.matchesStandard(xiangqi, moveLog)) {
+            showNotationError("当前记录不是从标准开局连续走成的完整棋局，缺少可验证的起始局面，无法安全回放。\n"
+                    + "原棋局和棋谱均未改动。可以改用「粘贴棋谱复盘」，或继续当前对局。");
+            return;
+        }
+        android.content.Intent next = new android.content.Intent(this, ReplayActivity.class);
+        next.putStringArrayListExtra(ReplayActivity.EXTRA_TOKENS, new ArrayList<>(moveLog));
+        startActivity(next);
+    }
+
+    private void showReplayPasteDialog() {
+        final AlertDialog alert = Studio.prompt(this)
+                .setTitle("粘贴棋谱复盘")
+                .setMessage("先在副本上校验整段棋谱；打开播放器后默认停在起点，原棋局不会被改动。")
+                .setPositiveButton("标准开局", null)
+                .setNeutralButton("当前局面", null)
+                .setNegativeButton("取消", null)
+                .create();
+        Context dc = alert.getContext();
+        LinearLayout box = new LinearLayout(dc);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(8), dp(16), dp(8));
+        final EditText input = new EditText(dc);
+        input.setHint("1. 炮二平五 马8进7 …");
+        input.setTextColor(studio.ink);
+        input.setHintTextColor(studio.muted);
+        input.setMinLines(4);
+        input.setGravity(Gravity.TOP | Gravity.START);
+        input.setBackground(studio.shape(studio.paper, 12));
+        input.setPadding(dp(12), dp(10), dp(12), dp(10));
+        box.addView(input, fullWidth());
+        TextView legacy = new TextView(dc);
+        legacy.setText("改用旧版输入（直接落盘）");
+        legacy.setTextSize(13f);
+        legacy.setTextColor(studio.jade);
+        legacy.setMinHeight(dp(48));
+        legacy.setGravity(Gravity.CENTER_VERTICAL);
+        legacy.setClickable(true);
+        legacy.setOnClickListener(v -> {
+            alert.dismiss();
+            showNotationDialog();
+        });
+        box.addView(legacy, fullWidth());
+        alert.setView(box);
+        alert.show();
+        alert.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (launchReplayPreview(input.getText().toString(), true)) alert.dismiss();
+        });
+        alert.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+            if (launchReplayPreview(input.getText().toString(), false)) alert.dismiss();
+        });
+    }
+
+    /** Validate the whole record on a copy and open the player only when it is fully valid. */
+    private boolean launchReplayPreview(String text, boolean fromStandard) {
+        ReplayImport.Result prepared = ReplayImport.prepare(xiangqi, text, fromStandard);
+        if (!prepared.ok) {
+            showNotationError(prepared.message);
+            return false;
+        }
+        android.content.Intent next = new android.content.Intent(this, ReplayActivity.class);
+        next.putStringArrayListExtra(ReplayActivity.EXTRA_TOKENS, new ArrayList<>(prepared.tokens));
+        if (!fromStandard) next.putExtra(ReplayActivity.EXTRA_ROOT_FEN, prepared.rootFen);
+        startActivity(next);
+        return true;
+    }
+
+    private void showSingleMoveDialog() {
+        final AlertDialog alert = Studio.prompt(this)
+                .setTitle("输入单步走法")
+                .setPositiveButton("走这一步", null)
+                .setNegativeButton("取消", null)
+                .create();
+        Context dc = alert.getContext();
+        LinearLayout box = new LinearLayout(dc);
+        box.setPadding(dp(16), dp(8), dp(16), dp(8));
+        final EditText input = new EditText(dc);
+        input.setHint("单步：马三进四");
+        input.setTextColor(studio.ink);
+        input.setHintTextColor(studio.muted);
+        input.setBackground(studio.shape(studio.paper, 12));
+        input.setPadding(dp(12), dp(10), dp(12), dp(10));
+        box.addView(input, fullWidth());
+        alert.setView(box);
+        alert.show();
+        alert.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String text = input.getText().toString().trim();
+            if (ChineseNotation.isSideSwap(text) && !allowBoardEditing()) {
+                showNotationError("换边只用于摆棋（自由编辑）：对局中请直接走子");
+                return;
+            }
+            ChineseNotation.Result result = ChineseNotation.apply(xiangqi, text);
+            if (!result.ok) {
+                showNotationError(result.message);
+                return;
+            }
+            moveLog.addAll(result.appliedTokens);
+            alert.dismiss();
+            clearTapCandidate();
+            clearBoardSelection();
+            ChineseNotation.Move played = result.move;
+            if (played == null) {
+                refreshAfterNotation();
+                toast("已换边");
+                return;
+            }
+            finishBoardChange(PvTrail.protocolMove(BoardKind.XIANGQI, played.fromRow,
+                    played.fromCol, played.toRow, played.toCol));
+            toast("已走：" + text);
+        });
+    }
+
+    private void copyRecord() {
+        android.content.ClipboardManager clipboard =
+                (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("棋谱", recordText()));
+        toast("棋谱已复制");
+    }
+
+    private void confirmClearRecord() {
+        if (moveLog.isEmpty()) {
+            toast("还没有棋谱记录");
+            return;
+        }
+        Studio.prompt(this).setTitle("清空棋谱记录")
+                .setMessage("只删除棋谱文字，不会悔棋或改变当前局面。")
+                .setPositiveButton("清空", (d, w) -> {
+                    moveLog.clear();
+                    refreshAfterNotation();
+                    toast("棋谱记录已清空");
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /** Cap the panel height so long rows scroll instead of running off small screens. */
+    private static final class CappedScrollView extends ScrollView {
+        private final int maxHeight;
+        CappedScrollView(Context context, int maxHeight) {
+            super(context);
+            this.maxHeight = maxHeight;
+            setFillViewport(false);
+        }
+        @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            super.onMeasure(widthMeasureSpec,
+                    MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST));
         }
     }
 

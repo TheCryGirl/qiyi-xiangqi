@@ -6,11 +6,13 @@
         android:layout_height="0dp" android:layout_weight="1">
         <ScrollView android:id="@+id/practice_scroll" android:layout_width="match_parent"
             android:layout_height="match_parent" android:fillViewport="true" android:clipToPadding="false">
-            <LinearLayout android:orientation="vertical" android:layout_width="match_parent" android:layout_height="wrap_content">
+            <LinearLayout android:id="@+id/practice_scroll_content" android:orientation="vertical" android:layout_width="match_parent" android:layout_height="wrap_content">
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
                     <Button android:id="@+id/back" style="@style/PracticeAction" android:text="@string/practice_return" android:layout_width="wrap_content" android:layout_weight="0" android:minWidth="56dp" />
                     <TextView android:id="@+id/practice_title" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
                         android:gravity="center" android:text="@string/practice_title" android:textStyle="bold" android:textSize="20sp" android:accessibilityHeading="true" />
+                    <Button android:id="@+id/practice_fullscreen" style="@style/PracticeAction"
+                        android:layout_width="wrap_content" android:layout_weight="0" android:minWidth="56dp" android:text="全屏" />
                     <Button android:id="@+id/settings" style="@style/PracticeAction" android:layout_width="wrap_content" android:layout_weight="0" android:text="@string/practice_options" />
                 </LinearLayout>
                 <TextView android:id="@+id/privacy" android:gravity="center" android:layout_width="match_parent" android:layout_height="wrap_content"

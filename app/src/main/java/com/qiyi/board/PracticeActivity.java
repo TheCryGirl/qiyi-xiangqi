@@ -15,6 +15,7 @@ import com.qiyi.board.result.PickText;
 import com.qiyi.board.result.PvTrail;
 import com.qiyi.board.settings.*;
 import com.qiyi.board.view.BoardView;
+import com.qiyi.board.view.OptionRow;
 import com.qiyi.board.view.PracticePanel;
 import com.qiyi.board.view.Studio;
 import com.qiyi.board.vision.PhotoReview;
@@ -53,10 +54,16 @@ public final class PracticeActivity extends AppCompatActivity {
     private PracticePanel panel;
     private LinearLayout host, modeGroup;
     private View setupView, playView;
-    private Button setupStandard, setupPhoto, setupThink, setupPolicy, setupStart;
+    private OptionRow setupStandard, setupPhoto, setupThink, setupPolicy;
+    private Button setupStart;
+    private Button practiceFullscreen;
+    private boolean fullscreen;
+    private final Map<Integer,Integer> fullscreenSavedVisibilities = new HashMap<>();
+    private int fullscreenBaseLeft, fullscreenBaseRight;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        Studio.noWindowAnimations(this);
         studio=new Studio(this);
         host=new LinearLayout(this);
         host.setOrientation(LinearLayout.VERTICAL);
@@ -97,7 +104,7 @@ public final class PracticeActivity extends AppCompatActivity {
             @Override public void ready(String fen,boolean flipped){acceptPhoto(fen,flipped);}
             @Override public void status(String text){PracticeActivity.this.status(text);}
         });
-        action(R.id.back,v->showSetup());
+        action(R.id.back,v->{if(fullscreen)setPracticeFullscreen(false);else showSetup();});
         action(R.id.photo,v->pickPhoto());
         action(R.id.standard,v->{interrupt();loadSource(Fen.initialFen(),false,true,false);});
         action(R.id.flip,v->board.setFlipped(!board.isFlipped()));
@@ -117,9 +124,17 @@ public final class PracticeActivity extends AppCompatActivity {
         show(setup);
         getOnBackPressedDispatcher().addCallback(this,new androidx.activity.OnBackPressedCallback(true){
             @Override public void handleOnBackPressed(){
-                if(!setup)showSetup();else studio.open(0);
+                if(fullscreen)setPracticeFullscreen(false);
+                else if(!setup)showSetup();else studio.open(0);
             }
         });
+        int direction=getIntent().getIntExtra(Studio.DIRECTION,0);
+        if(direction!=0)studio.animateContentIn(direction);
+    }
+    @Override protected void onNewIntent(Intent intent){
+        super.onNewIntent(intent);
+        int direction=intent.getIntExtra(Studio.DIRECTION,0);
+        if(direction!=0)studio.animateContentIn(direction);
     }
     private void bindSetup(){
         modeGroup=setupView.findViewById(R.id.practice_mode);
@@ -128,6 +143,8 @@ public final class PracticeActivity extends AppCompatActivity {
         setupThink=setupView.findViewById(R.id.setup_think);
         setupPolicy=setupView.findViewById(R.id.setup_policy);
         setupStart=setupView.findViewById(R.id.setup_start);
+        practiceFullscreen=findViewById(R.id.practice_fullscreen);
+        practiceFullscreen.setOnClickListener(v->setPracticeFullscreen(!fullscreen));
         setupStandard.setOnClickListener(v->chooseSource());
         setupPhoto.setOnClickListener(v->pickPhoto());
         setupThink.setOnClickListener(v->chooseThink());
@@ -191,6 +208,7 @@ public final class PracticeActivity extends AppCompatActivity {
         show(false);showOptions();start(MODES[player]);
     }
     private void showSetup(){
+        if(fullscreen)setPracticeFullscreen(false);
         interrupt();releaseEngine();show(true);status(getString(R.string.practice_setup_status));paintSetup();
     }
     private void show(boolean preparing){
@@ -341,8 +359,40 @@ public final class PracticeActivity extends AppCompatActivity {
     private void reloadBudget(){
         settings=StudioPreferences.budget(new SearchSettingsStore(this).load(),think<THINK.length?THINK[think]:0).setMultiPv(5);
     }
+    /** Fullscreen hides setup/analysis rows and shared chrome; the practice session is untouched. */
+    private void setPracticeFullscreen(boolean on){
+        if(fullscreen==on)return;
+        fullscreen=on;
+        studio.setFullscreen(on);
+        Studio.hideSystemBars(this,on);
+        View content=playView.findViewById(R.id.practice_scroll_content);
+        if(on){
+            fullscreenSavedVisibilities.clear();
+            for(int id:new int[]{R.id.privacy,R.id.photo,R.id.standard,R.id.analyze,R.id.play_one,R.id.record,R.id.report_card}){
+                View v=playView.findViewById(id);
+                if(v!=null){fullscreenSavedVisibilities.put(id,v.getVisibility());v.setVisibility(View.GONE);}
+            }
+            fullscreenBaseLeft=content.getPaddingLeft();fullscreenBaseRight=content.getPaddingRight();
+            content.setPadding(0,content.getPaddingTop(),0,content.getPaddingBottom());
+        }else{
+            for(Map.Entry<Integer,Integer> e:fullscreenSavedVisibilities.entrySet()){
+                View v=playView.findViewById(e.getKey());
+                if(v!=null)v.setVisibility(e.getValue());
+            }
+            fullscreenSavedVisibilities.clear();
+            content.setPadding(fullscreenBaseLeft,content.getPaddingTop(),fullscreenBaseRight,content.getPaddingBottom());
+        }
+        practiceFullscreen.setText(on?"退出":"全屏");
+        practiceFullscreen.setContentDescription(on?"退出全屏":"进入全屏");
+        host.requestApplyInsets();
+        if(android.animation.ValueAnimator.areAnimatorsEnabled()){
+            board.animate().cancel();board.setAlpha(0.78f);
+            board.animate().alpha(1f).setDuration(180).start();
+        }else board.setAlpha(1f);
+    }
     @Override protected void onResume(){
         super.onResume();foreground=true;
+        if(fullscreen)Studio.hideSystemBars(this,true);
         studio.refreshTheme();if(panel!=null)panel.theme(studio.dark);
         reloadBudget();
         showOptions();
@@ -357,8 +407,14 @@ public final class PracticeActivity extends AppCompatActivity {
     }
     @Override public void onWindowFocusChanged(boolean focus){
         super.onWindowFocusChanged(focus);
+        if(focus&&fullscreen)Studio.hideSystemBars(this,true);
         if(!focus)pendingMode=null;
         if(!focus && loop!=null && loop.active()){loop.pause();status("窗口失焦，自动行棋已暂停");}
+    }
+    @Override public void onConfigurationChanged(android.content.res.Configuration newConfig){
+        super.onConfigurationChanged(newConfig);
+        if(fullscreen)Studio.hideSystemBars(this,true);
+        getWindow().getDecorView().requestApplyInsets();
     }
     @Override protected void onStop(){releaseEngine();super.onStop();}
     @Override protected void onSaveInstanceState(Bundle out){

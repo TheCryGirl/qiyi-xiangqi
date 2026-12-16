@@ -19,6 +19,7 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import com.qiyi.board.R;
+import com.qiyi.board.view.OptionRow;
 import com.qiyi.board.view.Studio;
 import com.qiyi.board.vision.CalibrationView;
 import com.qiyi.board.vision.PhotoLoader;
@@ -38,7 +39,8 @@ public final class GuideActivity extends AppCompatActivity {
     private SharedPreferences prefs;
     private TextView status;
     private CheckBox consent;
-    private Button start,stop,calibrate,profileButton,policyButton,budget;
+    private Button start,stop;
+    private OptionRow calibrate,profileButton,policyButton,budget;
     private LinearLayout setup;
     private int side,turn=-1,policy=1,profile;
     private boolean requesting,learning,painted;
@@ -48,7 +50,7 @@ public final class GuideActivity extends AppCompatActivity {
         @Override public void run(){update();status.postDelayed(this,1000);}
     };
     @Override protected void onCreate(Bundle state){
-        super.onCreate(state);setContentView(R.layout.activity_guide);
+        super.onCreate(state);Studio.noWindowAnimations(this);setContentView(R.layout.activity_guide);
         ui=new Studio(this);
         prefs=getSharedPreferences("studio",MODE_PRIVATE);
         profile=clamp(prefs.getInt("profile",0),0,1);
@@ -81,6 +83,8 @@ public final class GuideActivity extends AppCompatActivity {
             @Override public void handleOnBackPressed(){ui.open(0);}
         });
         paint();update();
+        int direction=getIntent().getIntExtra(Studio.DIRECTION,0);
+        if(direction!=0)ui.animateContentIn(direction);
     }
     private int clamp(int value,int min,int max){return Math.max(min,Math.min(max,value));}
     private String[] choices(int id){return getResources().getStringArray(id);}
@@ -232,6 +236,8 @@ public final class GuideActivity extends AppCompatActivity {
         super.onNewIntent(intent);
         if(!intent.hasExtra(Studio.TAB)){turn=-1;consent.setChecked(false);}
         paint();update();
+        int direction=intent.getIntExtra(Studio.DIRECTION,0);
+        if(direction!=0)ui.animateContentIn(direction);
     }
     @Override protected void onResume(){
         super.onResume();

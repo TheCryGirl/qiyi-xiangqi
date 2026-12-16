@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/replay_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical">
+
+    <LinearLayout android:id="@+id/replay_top" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical"
+        android:paddingStart="6dp" android:paddingEnd="6dp">
+        <Button android:id="@+id/replay_back" style="@style/QiYiButton.Compact"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:minWidth="48dp" android:text="‹" android:contentDescription="返回" />
+        <TextView android:id="@+id/replay_title" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:gravity="center" android:text="棋谱复盘" android:textSize="20sp"
+            android:textStyle="bold" android:accessibilityHeading="true" />
+        <Button android:id="@+id/replay_fullscreen" style="@style/QiYiButton.Compact"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:minWidth="56dp" android:text="全屏" android:contentDescription="进入全屏" />
+    </LinearLayout>
+
+    <androidx.core.widget.NestedScrollView android:id="@+id/replay_scroll" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:fillViewport="true" android:scrollbars="none">
+        <LinearLayout android:id="@+id/replay_content" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingBottom="10dp">
+            <TextView android:id="@+id/replay_status" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:paddingVertical="4dp" android:textSize="16sp" android:textStyle="bold" />
+            <TextView android:id="@+id/replay_notice" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:visibility="gone" android:textSize="12sp" android:paddingBottom="4dp" />
+            <com.qiyi.board.view.BoardView android:id="@+id/replay_board" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:background="@drawable/bg_board_frame"
+                android:contentDescription="@string/board_accessibility" />
+
+            <LinearLayout android:id="@+id/replay_list_section" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginTop="6dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:orientation="horizontal" android:gravity="center_vertical">
+                    <TextView android:id="@+id/replay_head_round" android:layout_width="36dp" android:layout_height="wrap_content"
+                        android:gravity="center" android:text="回合" android:textSize="12sp" />
+                    <TextView android:id="@+id/replay_head_red" android:layout_width="0dp" android:layout_height="wrap_content"
+                        android:layout_weight="1" android:gravity="center" android:text="红方" android:textSize="12sp" />
+                    <TextView android:id="@+id/replay_head_black" android:layout_width="0dp" android:layout_height="wrap_content"
+                        android:layout_weight="1" android:gravity="center" android:text="黑方" android:textSize="12sp" />
+                </LinearLayout>
+                <androidx.core.widget.NestedScrollView android:id="@+id/replay_moves_scroll" android:layout_width="match_parent"
+                    android:layout_height="150dp" android:scrollbars="vertical" android:fillViewport="false">
+                    <LinearLayout android:id="@+id/replay_moves" android:layout_width="match_parent"
+                        android:layout_height="wrap_content" android:orientation="vertical" />
+                </androidx.core.widget.NestedScrollView>
+            </LinearLayout>
+
+            <TextView android:id="@+id/replay_counter" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:gravity="center" android:paddingTop="4dp" android:textSize="13sp" />
+            <SeekBar android:id="@+id/replay_seek" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:minHeight="48dp" android:max="1" />
+
+            <LinearLayout android:id="@+id/replay_transport" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:orientation="horizontal">
+                <Button android:id="@+id/replay_first" style="@style/PracticeAction" android:text="开局" />
+                <Button android:id="@+id/replay_prev" style="@style/PracticeAction" android:text="上一步" />
+                <Button android:id="@+id/replay_play" style="@style/PracticeAction" android:text="播放" />
+                <Button android:id="@+id/replay_next" style="@style/PracticeAction" android:text="下一步" />
+                <Button android:id="@+id/replay_last" style="@style/PracticeAction" android:text="结束" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/replay_tools" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:orientation="horizontal">
+                <Button android:id="@+id/replay_speed" style="@style/PracticeAction" android:text="2秒" />
+                <Button android:id="@+id/replay_undo_trial" style="@style/PracticeAction"
+                    android:visibility="gone" android:text="撤销" android:contentDescription="撤销试走" />
+                <Button android:id="@+id/replay_trial" style="@style/PracticeAction" android:text="试走" />
+                <Button android:id="@+id/replay_analysis_button" style="@style/PracticeAction" android:text="AI分析" />
+                <Button android:id="@+id/replay_follow" style="@style/PracticeAction" android:text="跟随" />
+                <Button android:id="@+id/replay_flip" style="@style/PracticeAction" android:text="翻转" />
+            </LinearLayout>
+
+            <TextView android:id="@+id/replay_analysis_text" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:paddingTop="6dp" android:textSize="13sp" android:lineSpacingExtra="3dp" android:text="AI分析：未开始" />
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
+</LinearLayout>

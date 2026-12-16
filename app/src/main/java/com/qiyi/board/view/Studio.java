@@ -1,6 +1,7 @@
 package com.qiyi.board.view;
 
 import android.app.Activity;
+import android.animation.ValueAnimator;
 import android.content.*;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
@@ -9,6 +10,7 @@ import android.os.Build;
 import android.text.*;
 import android.text.style.ForegroundColorSpan;
 import android.view.*;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.*;
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.view.*;
@@ -26,6 +28,7 @@ import static android.view.ViewGroup.LayoutParams.*;
 /** Shared visual shell. Activities own their sessions; a tab never owns a second board. */
 public final class Studio {
     public static final String TAB="com.qiyi.board.tab";
+    public static final String DIRECTION="com.qiyi.board.direction";
     private final Activity host;
     private LinearLayout root,header,nav;
     private TextView heading,helpButton;
@@ -33,6 +36,8 @@ public final class Studio {
     public int ink,muted,accent,jade,surface,paper,soft,onAccent,divider;
     public boolean dark;
     private IntConsumer navigate;
+    private boolean chromeHidden;
+    private long lastOpenAt;
     private static final String[] LABELS={"棋盘","识屏","对练","设置"};
     private static final int[] ICONS={R.drawable.studio_ic_board,R.drawable.studio_ic_scan,
             R.drawable.studio_ic_knight,R.drawable.studio_ic_settings};
@@ -88,13 +93,56 @@ public final class Studio {
     }
     private Button boardPractice;
     public void showTab(int tab){
-        current=tab;header.setVisibility(tab==0?View.GONE:View.VISIBLE);
+        current=tab;header.setVisibility(chromeHidden||tab==0?View.GONE:View.VISIBLE);
+        nav.setVisibility(chromeHidden?View.GONE:View.VISIBLE);
         heading.setText(LABELS[tab]);buildNav();
     }
     public void open(int tab){
+        if(tab<0||tab>3||tab==current)return;
+        long now=android.os.SystemClock.uptimeMillis();
+        if(now-lastOpenAt<250)return;
+        lastOpenAt=now;
         Class<?> target=tab==1?GuideActivity.class:tab==2?PracticeActivity.class:MainActivity.class;
         Intent next=new Intent(host,target).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT|Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_NO_ANIMATION);
-        next.putExtra(TAB,tab);host.startActivity(next);
+        next.putExtra(TAB,tab);
+        next.putExtra(DIRECTION,tab>current?1:-1);
+        host.startActivity(next);
+        host.overridePendingTransition(0,0);
+    }
+    /** The window chrome stays put; only the page content eases in from the tab direction. */
+    public void animateContentIn(int direction){
+        if(root==null||!ValueAnimator.areAnimatorsEnabled())return;
+        int offset=dp(18)*(direction<0?-1:1);
+        for(int i=0;i<root.getChildCount();i++){
+            View child=root.getChildAt(i);
+            if(child==header||child==nav||child.getVisibility()!=View.VISIBLE)continue;
+            child.animate().cancel();
+            child.setTranslationX(offset);
+            child.setAlpha(0.72f);
+            child.animate().translationX(0f).alpha(1f).setDuration(240)
+                    .setInterpolator(new DecelerateInterpolator(1.6f)).start();
+        }
+    }
+    /** Hide the shared header and tab bar without touching page state or engines. */
+    public void setFullscreen(boolean hidden){
+        chromeHidden=hidden;
+        if(nav==null)return;
+        nav.setVisibility(hidden?View.GONE:View.VISIBLE);
+        header.setVisibility(hidden||current==0?View.GONE:View.VISIBLE);
+    }
+    public static void hideSystemBars(Activity host,boolean hidden){
+        WindowInsetsControllerCompat bars=WindowCompat.getInsetsController(host.getWindow(),host.getWindow().getDecorView());
+        if(hidden){
+            bars.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            bars.hide(WindowInsetsCompat.Type.systemBars());
+        }else bars.show(WindowInsetsCompat.Type.systemBars());
+    }
+    /** API 34+ replacement for overridePendingTransition: 0 means no window animation. */
+    public static void noWindowAnimations(Activity host){
+        if(Build.VERSION.SDK_INT>=34){
+            host.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_OPEN,0,0);
+            host.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_CLOSE,0,0);
+        }
     }
     private void buildNav(){
         nav.removeAllViews();
@@ -197,6 +245,8 @@ public final class Studio {
         }
     }
     public int glyph(String name){return switch(name){
+        case "play"->R.drawable.studio_ic_play; case "book"->R.drawable.studio_ic_book;
+        case "setup"->R.drawable.studio_ic_setup;
         case "chip"->R.drawable.studio_ic_chip; case "layers"->R.drawable.studio_ic_layers;
         case "sliders"->R.drawable.studio_ic_sliders;case "scan"->R.drawable.studio_ic_scan;
         case "arrow"->R.drawable.studio_ic_arrow;case "moon"->R.drawable.studio_ic_moon;
@@ -204,32 +254,10 @@ public final class Studio {
         case "info"->R.drawable.studio_ic_info;case "target"->R.drawable.studio_ic_target;
         case "photo"->R.drawable.studio_ic_photo;case "clock"->R.drawable.studio_ic_clock;
         case "loop"->R.drawable.studio_ic_loop;default->R.drawable.studio_ic_board;};}
-    public void row(Button b,String title,String value,String symbol){
-        b.setStateListAnimator(null);b.setBackgroundTintList(null);b.setBackground(tap(0,12));
-        b.setAllCaps(false);b.setTextSize(15);b.setTextColor(ink);b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-        b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));b.setPadding(dp(16),dp(9),dp(13),dp(9));
-        b.setMinHeight(dp(56));b.setMinimumHeight(dp(56));b.setCompoundDrawablePadding(dp(12));
-        b.setCompoundDrawables(icon(glyph(symbol),jade,21),null,icon(R.drawable.studio_ic_chev,muted,15),null);
-        b.setContentDescription(value.isEmpty()?title:title+"，"+value);
-        b.setTag(new String[]{title,value});
-        b.setSingleLine(false);
-        b.setMaxLines(Integer.MAX_VALUE);
-        if(b.getTag(R.id.studio_row_hook)==null){
-            b.setTag(R.id.studio_row_hook,true);
-            b.addOnLayoutChangeListener((v,l,t,r,bt,ol,ot,or,ob)->{if(r-l!=or-ol)alignRow((Button)v);});
-        }
-        alignRow(b);
-    }
-    private void alignRow(Button b){
-        String[] data=(String[])b.getTag();String title=data[0],value=data[1];
-        if(value.isEmpty()){b.setText(title);return;}
-        float space=b.getWidth()-b.getCompoundPaddingLeft()-b.getCompoundPaddingRight();
-        float remainder=space-b.getPaint().measureText(title+value)-dp(4);
-        String gap=space>0 && remainder<dp(9)?"\n":"  ";
-        SpannableString text=new SpannableString(title+gap+value);
-        if(space>0 && gap.length()==2)text.setSpan(new android.text.style.ScaleXSpan(remainder/b.getPaint().measureText(gap)),title.length(),title.length()+gap.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        text.setSpan(new ForegroundColorSpan(muted),title.length()+gap.length(),text.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        b.setText(text);
+    /** Icon, title, value and chevron are independent views; binding never rebuilds a button. */
+    public void row(OptionRow row,String title,String value,String symbol){
+        row.setBackground(tap(0,12));
+        row.setRow(this,title,value,symbol);
     }
     public void dialog(String title,String message){
         prompt(host).setTitle(title).setMessage(message).setPositiveButton("知道了",null).show();

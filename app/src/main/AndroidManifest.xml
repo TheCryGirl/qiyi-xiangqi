@@ -17,6 +17,9 @@
         <service android:name=".assist.GuideService" android:exported="false"
             android:stopWithTask="true" android:foregroundServiceType="mediaProjection" />
         <activity android:name=".assist.GuideActivity" android:exported="false" />
+        <activity android:name=".ReplayActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode"
+            android:exported="false" />
         <activity android:name=".PracticeActivity"
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode"
             android:exported="false" />

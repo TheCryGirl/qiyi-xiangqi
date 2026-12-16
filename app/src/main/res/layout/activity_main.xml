@@ -5,11 +5,6 @@
 
     <LinearLayout android:id="@+id/control_column" android:orientation="vertical"
         android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent">
-    <!-- 小屏 / 大字时棋桌可以滚动，主操作不随棋桌离屏。 -->
-    <ScrollView android:id="@+id/table_scroll" android:layout_width="match_parent" android:layout_height="0dp"
-        android:layout_weight="1" android:fillViewport="true" android:scrollbars="none">
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="vertical">
         <LinearLayout android:id="@+id/studio_heading" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:minHeight="70dp" android:gravity="center_vertical" android:paddingStart="8dp" android:paddingEnd="0dp">
             <TextView android:id="@+id/text_seal" android:importantForAccessibility="no" android:layout_width="32dp" android:layout_height="32dp"
@@ -26,6 +21,11 @@
                 android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/settings_title"
                 android:src="@drawable/ic_settings_gear" />
         </LinearLayout>
+    <!-- 小屏 / 大字时棋桌可以滚动，主操作不随棋桌离屏。 -->
+    <ScrollView android:id="@+id/table_scroll" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:fillViewport="true" android:scrollbars="none">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical">
         <LinearLayout android:id="@+id/position_status" android:layout_marginVertical="1dp" android:layout_marginHorizontal="3dp" android:paddingVertical="0dp"
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:paddingHorizontal="8dp" android:gravity="center_vertical" android:minHeight="32dp">
@@ -33,9 +33,12 @@
                 android:layout_weight="1" android:textSize="16sp" android:textStyle="bold" />
             <TextView android:id="@+id/text_mode" android:maxWidth="120dp" android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:textSize="13sp" />
+            <Button android:id="@+id/btn_fullscreen" style="@style/QiYiButton.Compact"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:minWidth="56dp" android:minHeight="48dp" android:text="全屏" />
         </LinearLayout>
         <FrameLayout android:id="@+id/board_frame" android:layout_width="match_parent"
-            android:layout_height="300dp" android:layout_weight="1">
+            android:layout_height="wrap_content">
             <com.qiyi.board.view.BoardView android:id="@+id/board_view"
                 android:contentDescription="@string/board_accessibility"
                 android:layout_width="wrap_content" android:layout_height="wrap_content"

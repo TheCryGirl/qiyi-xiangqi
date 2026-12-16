@@ -26,18 +26,18 @@
             android:textSize="18sp" android:textStyle="bold"/>
         <LinearLayout android:id="@+id/practice_source" android:orientation="vertical" android:layout_width="match_parent"
             android:layout_height="wrap_content">
-            <Button android:id="@+id/setup_standard" android:layout_width="match_parent" android:layout_height="wrap_content"/>
+            <com.qiyi.board.view.OptionRow android:id="@+id/setup_standard" android:layout_width="match_parent" android:layout_height="wrap_content"/>
             <View android:id="@+id/practice_rule_source" android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginStart="46dp"/>
-            <Button android:id="@+id/setup_photo" android:layout_width="match_parent" android:layout_height="wrap_content"/>
+            <com.qiyi.board.view.OptionRow android:id="@+id/setup_photo" android:layout_width="match_parent" android:layout_height="wrap_content"/>
         </LinearLayout>
         <TextView android:id="@+id/practice_option_title" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="22dp" android:layout_marginBottom="10dp" android:text="@string/practice_option_title"
             android:textSize="18sp" android:textStyle="bold"/>
         <LinearLayout android:id="@+id/practice_options_card" android:orientation="vertical" android:layout_width="match_parent"
             android:layout_height="wrap_content">
-            <Button android:id="@+id/setup_think" android:layout_width="match_parent" android:layout_height="wrap_content"/>
+            <com.qiyi.board.view.OptionRow android:id="@+id/setup_think" android:layout_width="match_parent" android:layout_height="wrap_content"/>
             <View android:id="@+id/practice_rule_think" android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginStart="46dp"/>
-            <Button android:id="@+id/setup_policy" android:layout_width="match_parent" android:layout_height="wrap_content"/>
+            <com.qiyi.board.view.OptionRow android:id="@+id/setup_policy" android:layout_width="match_parent" android:layout_height="wrap_content"/>
         </LinearLayout>
         <Button android:id="@+id/setup_start" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="18dp" android:text="@string/practice_begin"/>

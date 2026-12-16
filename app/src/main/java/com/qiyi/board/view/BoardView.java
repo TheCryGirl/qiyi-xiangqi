@@ -1,5 +1,8 @@
 package com.qiyi.board.view;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -8,6 +11,7 @@ import android.graphics.Path;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.animation.DecelerateInterpolator;
 
 import com.qiyi.board.model.ArrowSet;
 import com.qiyi.board.model.Board;
@@ -95,10 +99,74 @@ public final class BoardView extends View implements BoardGeometry {
     /** 180° 视角（黑方在下）。只影响映射，不影响棋盘数据。 */
     private boolean flipped;
     private boolean reviewMode;
+    private ValueAnimator moveAnimator;
+    private boolean moveAnimating;
+    private int moveAnimFromRow, moveAnimFromCol, moveAnimToRow, moveAnimToCol;
+    private float moveAnimProgress;
 
     public void setReviewMode(boolean review) {
         reviewMode = review;
         requestLayout();
+    }
+
+    /**
+     * Draw the piece now sitting at toRow/toCol on a short path from its previous square.
+     * The caller must have applied the move already; this view never changes the model.
+     */
+    public void animateMove(int fromRow, int fromCol, int toRow, int toCol) {
+        if (moveAnimator != null) {
+            moveAnimator.cancel();
+            moveAnimator = null;
+        }
+        moveAnimating = false;
+        if (board == null || !inside(fromRow, fromCol) || !inside(toRow, toCol)
+                || board.get(toRow, toCol) == null || !ValueAnimator.areAnimatorsEnabled()) {
+            invalidate();
+            return;
+        }
+        moveAnimFromRow = fromRow;
+        moveAnimFromCol = fromCol;
+        moveAnimToRow = toRow;
+        moveAnimToCol = toCol;
+        moveAnimProgress = 0f;
+        moveAnimating = true;
+        ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+        animator.setDuration(190);
+        animator.setInterpolator(new DecelerateInterpolator(1.6f));
+        animator.addUpdateListener(a -> {
+            moveAnimProgress = (float) a.getAnimatedValue();
+            invalidate();
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                if (moveAnimator == animation) {
+                    moveAnimator = null;
+                    moveAnimating = false;
+                    invalidate();
+                }
+            }
+        });
+        moveAnimator = animator;
+        animator.start();
+    }
+
+    /** Stop any in-flight move animation and draw the already-applied board state. */
+    public void cancelMoveAnimation() {
+        if (moveAnimator != null) {
+            moveAnimator.cancel();
+            moveAnimator = null;
+        }
+        moveAnimating = false;
+        invalidate();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        if (moveAnimator != null) {
+            moveAnimator.cancel();
+            moveAnimator = null;
+        }
+        moveAnimating = false;
+        super.onDetachedFromWindow();
     }
 
     public BoardView(Context context) {
@@ -447,8 +515,8 @@ public final class BoardView extends View implements BoardGeometry {
 
     private void drawPieces(Canvas canvas) {
         float cell = cellSize();
-        float radius = cell * (board.kind() == BoardKind.GOMOKU ? 0.44f : 0.43f);
         boolean isGomoku = board.kind() == BoardKind.GOMOKU;
+        float radius = cell * (isGomoku ? 0.44f : 0.43f);
         pieceTextPaint.setTextSize(radius * 1.23f);
         pieceTextPaint.getFontMetrics(pieceMetrics);
         float baselineOffset = (pieceMetrics.ascent + pieceMetrics.descent) / 2f;
@@ -456,38 +524,57 @@ public final class BoardView extends View implements BoardGeometry {
         ring.setStrokeWidth(Math.max(1.2f, cell * 0.03f));
         ring.setColor(COLOR_PIECE_RING);
 
+        Piece moving = null;
+        if (moveAnimating) moving = board.get(moveAnimToRow, moveAnimToCol);
         for (int r = 0; r < board.rows(); r++) {
             for (int c = 0; c < board.cols(); c++) {
                 Piece p = board.get(r, c);
                 if (p == null) {
                     continue;
                 }
-                float cx = centerX(c);
-                float cy = centerY(r);
-                if (isGomoku) {
-                    piecePaint.setColor(p.kind() == Piece.Kind.BLACK
-                            ? COLOR_BLACK_PIECE : COLOR_WHITE_PIECE);
-                    canvas.drawCircle(cx, cy, radius, piecePaint);
-                    canvas.drawCircle(cx, cy, radius, ring);
+                if (moving != null && r == moveAnimToRow && c == moveAnimToCol) {
                     continue;
                 }
-                int ink = p.kind() == Piece.Kind.BLACK ? COLOR_BLACK_PIECE : COLOR_RED_PIECE;
-                piecePaint.setColor(0x4D61370F);
-                canvas.drawCircle(cx, cy + cell * 0.072f, radius, piecePaint);
-                piecePaint.setColor(0xFFC29151);
-                canvas.drawCircle(cx, cy + cell * 0.037f, radius, piecePaint);
-                piecePaint.setColor(COLOR_BOARD_BG);
-                canvas.drawCircle(cx, cy, radius, piecePaint);
-                ring.setColor(0xFFB6844B);
-                ring.setStrokeWidth(Math.max(1f, cell * 0.014f));
-                canvas.drawCircle(cx, cy, radius, ring);
-                ring.setColor(ink);
-                canvas.drawCircle(cx, cy, radius * 0.84f, ring);
-                pieceTextPaint.setColor(ink);
-                float baseline = cy - baselineOffset;
-                canvas.drawText(p.displayName(), cx, baseline, pieceTextPaint);
+                drawPieceGlyph(canvas, p, centerX(c), centerY(r), cell, radius,
+                        isGomoku, baselineOffset);
             }
         }
+        if (moving != null) {
+            float x1 = centerX(moveAnimFromCol);
+            float y1 = centerY(moveAnimFromRow);
+            float x2 = centerX(moveAnimToCol);
+            float y2 = centerY(moveAnimToRow);
+            float progress = Math.max(0f, Math.min(1f, moveAnimProgress));
+            drawPieceGlyph(canvas, moving, x1 + (x2 - x1) * progress,
+                    y1 + (y2 - y1) * progress, cell, radius, isGomoku, baselineOffset);
+        }
+    }
+
+    private void drawPieceGlyph(Canvas canvas, Piece p, float cx, float cy, float cell,
+                                float radius, boolean isGomoku, float baselineOffset) {
+        if (isGomoku) {
+            piecePaint.setColor(p.kind() == Piece.Kind.BLACK
+                    ? COLOR_BLACK_PIECE : COLOR_WHITE_PIECE);
+            canvas.drawCircle(cx, cy, radius, piecePaint);
+            ring.setColor(COLOR_PIECE_RING);
+            canvas.drawCircle(cx, cy, radius, ring);
+            return;
+        }
+        int ink = p.kind() == Piece.Kind.BLACK ? COLOR_BLACK_PIECE : COLOR_RED_PIECE;
+        piecePaint.setColor(0x4D61370F);
+        canvas.drawCircle(cx, cy + cell * 0.072f, radius, piecePaint);
+        piecePaint.setColor(0xFFC29151);
+        canvas.drawCircle(cx, cy + cell * 0.037f, radius, piecePaint);
+        piecePaint.setColor(COLOR_BOARD_BG);
+        canvas.drawCircle(cx, cy, radius, piecePaint);
+        ring.setColor(0xFFB6844B);
+        ring.setStrokeWidth(Math.max(1f, cell * 0.014f));
+        canvas.drawCircle(cx, cy, radius, ring);
+        ring.setColor(ink);
+        canvas.drawCircle(cx, cy, radius * 0.84f, ring);
+        pieceTextPaint.setColor(ink);
+        float baseline = cy - baselineOffset;
+        canvas.drawText(p.displayName(), cx, baseline, pieceTextPaint);
     }
 
     private void drawArrows(Canvas canvas) {
