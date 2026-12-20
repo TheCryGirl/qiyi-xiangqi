@@ -32,14 +32,21 @@ final class DiscLocator {
         Scratch scratch=BUFFERS.get();scratch.prepare(W*rows);
         byte[] wood=scratch.wood, mask=scratch.mask;
         java.util.Arrays.fill(wood,(byte)0);
+        int coloured=0;
         for(int y=0;y<rows;y++){
             int offset=(int)(y*unit)*width;
             for(int x=0;x<W;x++){
                 int p=rgb[offset+(int)(x*unit)],r=p>>16&255,g=p>>8&255;
-                if(r>200 && r-(p&255)>51 && g>124 && r-g>10)wood[y*W+x]=1;
+                if(r>200 && r-(p&255)>51 && g>124 && r-g>10){wood[y*W+x]=1;coloured++;}
             }
         }
-        extract(wood,mask,rgb,rows);
+        extract(wood,mask,rgb,rows,false);
+        if(faces.size()<8 && coloured>W*W/5){
+            // On a wood-coloured board the usual dilation can bridge a piece's thin rim.
+            // Look for disconnected inner faces before attempting to fill dark ink strokes.
+            faces.clear();
+            extract(wood,mask,rgb,rows,true);
+        }
         if(faces.size()<8){
             // A thick stroke can cut a face into separate lobes. Only join bounded dark runs,
             // never bridge the light background between two neighbouring pieces.
@@ -50,7 +57,7 @@ final class DiscLocator {
             for(int y=0;y<rows;y++)fillStrokes(wood,y*W,W,1);
             for(int x=0;x<W;x++)fillStrokes(wood,x,rows,W);
             for(int i=0;i<wood.length;i++)if(wood[i]==2)wood[i]=0;
-            faces.clear();extract(wood,mask,rgb,rows);
+            faces.clear();extract(wood,mask,rgb,rows,false);
         }
     }
     private static void fillStrokes(byte[] wood,int base,int n,int jump){
@@ -64,13 +71,13 @@ final class DiscLocator {
             start=v==1?i:-1;
         }
     }
-    private void extract(byte[] wood,byte[] mask,int[] rgb,int rows){
+    private void extract(byte[] wood,byte[] mask,int[] rgb,int rows,boolean separate){
         // Bridge thin ink strokes, but keep neighbouring discs and highlights separate.
         for(int i=W+1;i<mask.length-W-1;i++){
             if(i%W==0 || i%W==W-1)continue;
             int n=wood[i-1]+wood[i]+wood[i+1]+wood[i-W-1]+wood[i-W]+wood[i-W+1]
                     +wood[i+W-1]+wood[i+W]+wood[i+W+1];
-            if(n>=3)mask[i]=1;
+            if(separate ? wood[i]!=0 && n>=5 : n>=3)mask[i]=1;
         }
         int[] queue=BUFFERS.get().queue;
         for(int i=0;i<mask.length;i++)if(mask[i]!=0){

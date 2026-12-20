@@ -7,9 +7,8 @@ import java.util.List;
 /**
  * Read-only view of a notation record for the replay player.
  *
- * <p>The source board and source token list are copied and never modified. Moving through
- * the record rebuilds a private board from the recorded root plus a prefix of the tokens;
- * trial moves live in a separate branch that can be undone without touching the record.
+ * <p>Keep the FEN at each validated step so backward seeks during a drag cost the same
+ * as forward seeks. The private board's undo stack only contains the trial branch.
  */
 public final class ReplayCursor {
     /** One recorded step, including a side-swap event. */
@@ -22,14 +21,27 @@ public final class ReplayCursor {
         public final Piece.Kind mover;
         /** The movable step, or null for a side-swap event. */
         public final ChineseNotation.Move move;
+        private final String fenAfter;
 
         private Step(int index, String token, boolean sideSwap,
-                     Piece.Kind mover, ChineseNotation.Move move) {
+                     Piece.Kind mover, ChineseNotation.Move move, String fenAfter) {
             this.index = index;
             this.token = token;
             this.sideSwap = sideSwap;
             this.mover = mover;
             this.move = move;
+            this.fenAfter = fenAfter;
+        }
+    }
+
+    /** A red move and its black reply, a lone move, or a side-swap event. */
+    public static final class Row {
+        public final Step red, black, swap;
+
+        private Row(Step red, Step black, Step swap) {
+            this.red = red;
+            this.black = black;
+            this.swap = swap;
         }
     }
 
@@ -58,13 +70,8 @@ public final class ReplayCursor {
         this.failedToken = failedToken;
         this.message = message;
         this.hasSideSwap = hasSideSwap;
-        try {
-            Fen.decodeInto(rootFen, board);
-        } catch (RuntimeException ignored) {
-            // An unreadable root is reported through ok/message; leave the board empty.
-        }
+        Fen.decodeInto(rootFen, board);
         board.clearHistory();
-        if (ok) rebuild(rootFen, 0);
     }
 
     /** Replay a complete record from the standard initial position. */
@@ -128,7 +135,8 @@ public final class ReplayCursor {
             boolean appliedSwap = one.move == null;
             swaps |= appliedSwap;
             steps.add(new Step(at, token, appliedSwap,
-                    appliedSwap ? null : before, one.move));
+                    appliedSwap ? null : before, one.move, Fen.encode(probe)));
+            probe.clearHistory();
         }
         return new ReplayCursor(tokens, rootFen, standardRoot, steps, true, 0, null, null, swaps);
     }
@@ -139,6 +147,23 @@ public final class ReplayCursor {
     public String failedToken() { return failedToken; }
     public List<String> tokens() { return tokens; }
     public List<Step> steps() { return steps; }
+    /** Never put a red move to the left of a black move that preceded it. */
+    public List<Row> rows() {
+        List<Row> rows = new ArrayList<>();
+        for (int i = 0; i < steps.size(); i++) {
+            Step step = steps.get(i);
+            if (step.sideSwap) {
+                rows.add(new Row(null, null, step));
+            } else if (step.mover == Piece.Kind.BLACK) {
+                rows.add(new Row(null, step, null));
+            } else {
+                Step reply = i + 1 < steps.size() && steps.get(i + 1).mover == Piece.Kind.BLACK
+                        ? steps.get(++i) : null;
+                rows.add(new Row(step, reply, null));
+            }
+        }
+        return rows;
+    }
     public String rootFen() { return rootFen; }
     public boolean standardRoot() { return standardRoot; }
     public boolean hasSideSwap() { return hasSideSwap; }
@@ -148,6 +173,9 @@ public final class ReplayCursor {
     public String fen() { return Fen.encode(board); }
     public boolean inTrial() { return !trials.isEmpty(); }
     public int trialDepth() { return trials.size(); }
+    public int[] lastTrialMove() {
+        return trials.isEmpty() ? null : trials.get(trials.size() - 1).clone();
+    }
     public List<int[]> trialMoves() {
         List<int[]> copy = new ArrayList<>();
         for (int[] m : trials) copy.add(m.clone());
@@ -165,18 +193,10 @@ public final class ReplayCursor {
     /** Jump to a recorded step. Trial moves are discarded; the record is never changed. */
     public boolean seek(int target) {
         if (!ok || target < 0 || target > tokens.size()) return false;
-        if (!trials.isEmpty() || target < index) {
-            trials.clear();
-            if (!rebuild(rootFen, target)) return false;
-            index = target;
-            return true;
-        }
-        if (target == index) return true;
-        for (int i = index; i < target; i++) {
-            ChineseNotation.Result one = ChineseNotation.apply(board, tokens.get(i));
-            if (!one.ok) return false;
-        }
+        if (target == index && !inTrial()) return true;
+        Fen.decodeInto(target == 0 ? rootFen : steps.get(target - 1).fenAfter, board);
         board.clearHistory();
+        trials.clear();
         index = target;
         return true;
     }
@@ -188,49 +208,49 @@ public final class ReplayCursor {
         return true;
     }
 
-    /** Undo only the last trial move and rebuild the same branch. */
+    /** Each trial move has a merged undo entry (source, destination and turn). */
     public boolean undoTrial() {
         if (trials.isEmpty()) return false;
+        board.undo();
         trials.remove(trials.size() - 1);
-        return rebuildBranch();
+        return true;
     }
 
     /** Discard the trial branch and return to the exact recorded step. */
     public void exitTrial() {
-        if (trials.isEmpty()) return;
-        trials.clear();
-        rebuildBranch();
+        seek(index);
     }
 
-    private boolean rebuildBranch() {
-        if (!rebuild(rootFen, index)) return false;
-        for (int[] m : trials) {
-            if (!applyTrial(board, m[0], m[1], m[2], m[3])) return false;
+    /** Two square numbers (0..89) per move for Android instance state. */
+    public byte[] saveTrial() {
+        byte[] data = new byte[trials.size() * 2];
+        int i = 0;
+        for (int[] move : trials) {
+            data[i++] = (byte) (move[0] * board.cols() + move[1]);
+            data[i++] = (byte) (move[2] * board.cols() + move[3]);
         }
-        board.clearHistory();
-        return true;
+        return data;
     }
 
-    private boolean rebuild(String fen, int count) {
-        try {
-            Fen.decodeInto(fen, board);
-        } catch (RuntimeException bad) {
-            return false;
+    /** Replay only a complete, legal branch at the restored index. Roll back on error. */
+    public boolean restoreTrial(byte[] data) {
+        if (!ok || inTrial() || data == null || data.length % 2 != 0) return false;
+        int cols = board.cols();
+        for (int i = 0; i < data.length; i += 2) {
+            int from = data[i], to = data[i + 1];
+            if (!tryMove(from / cols, from % cols, to / cols, to % cols)) {
+                exitTrial();
+                return false;
+            }
         }
-        board.clearHistory();
-        for (int i = 0; i < count; i++) {
-            ChineseNotation.Result one = ChineseNotation.apply(board, tokens.get(i));
-            if (!one.ok) return false;
-        }
-        board.clearHistory();
         return true;
     }
 
     private static boolean applyTrial(XiangqiBoard target, int fromRow, int fromCol,
                                       int toRow, int toCol) {
-        Piece piece = target.get(fromRow, fromCol);
-        if (piece == null || piece.kind() != target.sideToMove()) return false;
         if (!XiangqiRules.isValidMove(target, fromRow, fromCol, toRow, toCol)) return false;
+        Piece piece = target.get(fromRow, fromCol);
+        if (piece.kind() != target.sideToMove()) return false;
         Piece.Kind side = target.sideToMove();
         target.set(fromRow, fromCol, null);
         target.set(toRow, toCol, piece);

@@ -15,7 +15,21 @@
 
 ## 版本
 
-当前源码对应 **3.4.0**（`versionCode 14`），包名 `com.qiyi.xiangqi`，minSdk 29 / targetSdk 35，仅 arm64-v8a。
+当前源码对应 **3.4.2**（`versionCode 16`），包名 `com.qiyi.xiangqi`，minSdk 29 / targetSdk 35，仅 arm64-v8a。
+
+## 3.4.2 棋盘换色与纹理
+
+- 识屏和赛后截图共用识别器。优先用圆木棋子拟合位置，原有颜色定位不可靠时，再用横竖棋线间距和河界断口找交叉点。手动校准仍使用你指定的网格。
+- 在暖色棋盘上，用棋面亮部、偏离棋线的笔画和圆形边缘区分棋子与空位，减小木纹对取样中心的干扰。保留原有字形匹配和存疑核对。
+- 标准开局模板在本次共享中有效。换底色后，从当前帧格间采样，复核空位的色差和棋线。棋子继续匹配原模板。若棋子字形、视角或棋盘位置也变化，请用完整开局重新校准。
+- 可用 `BackgroundRecognitionTest`、`GridLocatorTest` 和 `TemplateBoardTest` 复验合成局面。另有 [背景对照程序](testtools/BackgroundSamples.java)，依赖未随仓库提供的 800×858 开局预览图。单张开局图的模拟变体不能代表其他皮肤或真机识别率。
+
+## 3.4.1 回放与存档
+
+- 打开棋谱时逐手保存已验证的局面，拖动和回退直接定位。黑先、换边后的红黑列按时间顺序排列。系统重建回放页时逐手核对并恢复试走，验证失败就退回原谱位置。退出回放仍不改主局。
+- 分析在准备阶段也可以停止。引擎启动无响应时，停止后重试会另起进程。同配置的正常预热仍可复用。
+- 单指轻触同一交叉点才算一次点击。滑动、双指、翻转和棋盘尺寸改变会取消在途点击。
+- 空棋谱不会覆盖剪贴板。局面丢失但棋谱仍在、保存字段类型不对或局面格式损坏时，暂停自动保存。在「设置」→「棋谱与局面管理」可复制仍可读的原存档棋谱，核对后再决定是否替换原档。
 
 ## 3.4.0 交互与复盘（返工版）
 
@@ -47,13 +61,13 @@
 
 ## 试用包
 
-3.x 为本地开发试用包，未发布到 GitHub。源码树不包含 APK、Pikafish 二进制和权重。旧版 Release [`v2.1.0`](https://github.com/TheCryGirl/qiyi-xiangqi/releases/tag/v2.1.0) 是上版调试签名包。**NNUE 权重的再分发授权未确认**，详见 [NOTICE.md](NOTICE.md)。Release `v1.1.0` 对应 1.x。
+3.4.2 提供源码，试用 APK 保留在本地。源码树不包含 APK、Pikafish 二进制和权重。旧版 Release [`v2.1.0`](https://github.com/TheCryGirl/qiyi-xiangqi/releases/tag/v2.1.0) 是上版调试签名包。**NNUE 权重的再分发授权未确认**，详见 [NOTICE.md](NOTICE.md)。Release `v1.1.0` 对应 1.x。
 
 2.1.0 支持整谱以“（换边）”开头表示黑先，规则对局接续禁止换边。仅当标准重演和存档完全一致时恢复历史，无法核实的局部记录单独提示。
 
 ## 构建
 
-需要本机已装的 JDK 17、Android SDK 35 和 Gradle 8.11。仓库没有提交 Gradle Wrapper，也不要直接照抄作者电脑上的 `org.gradle.java.home`：
+本地验证使用 JDK 17、Android SDK 35 和 Gradle 8.11.1。仓库不含 Gradle Wrapper。用 `JAVA_HOME` 指定 JDK，并通过 `ANDROID_HOME` 或本地 `local.properties` 设置 SDK 路径。以下离线命令需要本机已缓存项目依赖。
 
 ```powershell
 $env:JAVA_HOME = '<你的 JDK 17>'

@@ -50,6 +50,7 @@ import com.qiyi.board.settings.SearchSettingsStore;
 import com.qiyi.board.view.BoardView;
 import com.qiyi.board.view.Studio;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -69,7 +70,10 @@ public final class ReplayActivity extends AppCompatActivity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final ArrowSet arrows = new ArrowSet();
+    private final IdentityHashMap<Button, Boolean> buttonStyles = new IdentityHashMap<>();
     private final List<MoveCell> cells = new ArrayList<>();
+    private MoveCell activeCell;
+    private final Runnable scrollToActive = this::scrollToActiveMove;
     private final Runnable playTick = new Runnable() {
         @Override public void run() {
             if (!playing || trialMode || cursor == null) return;
@@ -114,26 +118,12 @@ public final class ReplayActivity extends AppCompatActivity {
     private SearchSettings settings;
 
     private static final class MoveCell {
-        final int stepIndex;
         final TextView view;
         final View row;
-        final boolean sideSwap;
-        final boolean red;
-        MoveCell(int stepIndex, TextView view, View row, boolean sideSwap, boolean red) {
-            this.stepIndex = stepIndex;
+        MoveCell(TextView view, View row) {
             this.view = view;
             this.row = row;
-            this.sideSwap = sideSwap;
-            this.red = red;
         }
-    }
-
-    private static final class MovePair {
-        ReplayCursor.Step red, black, swap;
-        void add(ReplayCursor.Step step) {
-            if (step.mover == Piece.Kind.RED) red = step; else black = step;
-        }
-        boolean full() { return red != null && black != null; }
     }
 
     @Override protected void onCreate(Bundle state) {
@@ -190,6 +180,10 @@ public final class ReplayActivity extends AppCompatActivity {
         } else {
             int savedIndex = state == null ? 0 : state.getInt("replayIndex", 0);
             if (savedIndex > 0) cursor.seek(Math.min(savedIndex, cursor.length()));
+            if (state != null && state.containsKey("replayTrial")) {
+                trialMode = savedIndex == cursor.index() && cursor.restoreTrial(state.getByteArray("replayTrial"));
+                if (!trialMode) toast("试走记录无法恢复，已回到原谱");
+            }
             buildMoveList();
             seek.setMax(cursor.length());
             if (studio.dark) getWindow().getDecorView().setBackgroundColor(studio.paper);
@@ -207,7 +201,7 @@ public final class ReplayActivity extends AppCompatActivity {
         ArrayList<String> tokens = intent == null ? null : intent.getStringArrayListExtra(EXTRA_TOKENS);
         if (tokens == null) tokens = new ArrayList<>();
         String rootFen = intent == null ? null : intent.getStringExtra(EXTRA_ROOT_FEN);
-        if (rootFen == null || rootFen.equals(Fen.initialFen())) {
+        if (rootFen == null) {
             return ReplayCursor.openStandard(tokens, true);
         }
         try {
@@ -288,7 +282,6 @@ public final class ReplayActivity extends AppCompatActivity {
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
                 if (!fromUser || trialMode || progress == cursor.index()) return;
-                stopPlayback();
                 seekToActive(progress, false, false);
             }
             @Override public void onStartTrackingTouch(SeekBar bar) {
@@ -308,30 +301,9 @@ public final class ReplayActivity extends AppCompatActivity {
     private void buildMoveList() {
         movesList.removeAllViews();
         cells.clear();
-        List<MovePair> pairs = new ArrayList<>();
-        MovePair current = null;
-        for (ReplayCursor.Step step : cursor.steps()) {
-            if (step.sideSwap) {
-                if (current != null) {
-                    pairs.add(current);
-                    current = null;
-                }
-                MovePair pair = new MovePair();
-                pair.swap = step;
-                pairs.add(pair);
-                continue;
-            }
-            if (current == null) current = new MovePair();
-            if (current.full()) {
-                pairs.add(current);
-                current = new MovePair();
-            }
-            current.add(step);
-        }
-        if (current != null) pairs.add(current);
-
+        activeCell = null;
         int round = 0;
-        for (MovePair pair : pairs) {
+        for (ReplayCursor.Row pair : cursor.rows()) {
             if (pair.swap != null) {
                 addSwapRow(pair.swap);
             } else {
@@ -340,7 +312,7 @@ public final class ReplayActivity extends AppCompatActivity {
         }
     }
 
-    private void addMoveRow(int round, MovePair pair) {
+    private void addMoveRow(int round, ReplayCursor.Row pair) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -404,14 +376,14 @@ public final class ReplayActivity extends AppCompatActivity {
         cell.setClickable(true);
         cell.setFocusable(true);
         cell.setText(swap ? "（换边）" : step.token);
+        cell.setTextColor(swap ? studio.muted : step.mover == Piece.Kind.RED ? studio.accent : studio.ink);
         cell.setContentDescription(swap ? "第 " + step.index + " 步，换边"
                 : "第 " + step.index + " 手，" + (step.mover == Piece.Kind.RED ? "红方，" : "黑方，") + step.token);
         cell.setOnClickListener(v -> {
             if (trialMode) return;
-            stopPlayback();
             seekToActive(step.index, false, true);
         });
-        cells.add(new MoveCell(step.index, cell, row, swap, step.mover == Piece.Kind.RED));
+        cells.add(new MoveCell(cell, row));
         return cell;
     }
 
@@ -461,40 +433,32 @@ public final class ReplayActivity extends AppCompatActivity {
     }
 
     private void updateMoveList() {
-        int current = cursor.index();
-        MoveCell active = null;
-        for (MoveCell cell : cells) {
-            boolean selected = cell.stepIndex == current;
-            if (selected) {
-                cell.view.setBackground(studio.shape(studio.soft, 8));
-                cell.view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-                active = cell;
-            } else {
-                cell.view.setBackground(null);
-                cell.view.setTypeface(Typeface.DEFAULT, Typeface.NORMAL);
-            }
-            cell.view.setTextColor(cell.sideSwap ? studio.muted
-                    : cell.red ? studio.accent : studio.ink);
+        // Rows add their non-empty cells in transcript order, including side swaps.
+        MoveCell nextCell = cursor.index() == 0 ? null : cells.get(cursor.index() - 1);
+        if (activeCell == nextCell) return;
+        if (activeCell != null) {
+            activeCell.view.setBackground(null);
+            activeCell.view.setTypeface(Typeface.DEFAULT, Typeface.NORMAL);
         }
-        if (movesScroll == null) return;
-        final MoveCell target = active;
-        movesScroll.post(() -> {
-            if (movesScroll == null) return;
-            if (target == null) {
-                if (current == 0) movesScroll.scrollTo(0, 0);
-            } else if (target.row != null) {
-                int top = Math.max(0, target.row.getTop() - dp(4));
-                if (ValueAnimator.areAnimatorsEnabled()) movesScroll.smoothScrollTo(0, top);
-                else movesScroll.scrollTo(0, top);
-            }
-        });
+        activeCell = nextCell;
+        if (activeCell != null) {
+            activeCell.view.setBackground(studio.shape(studio.soft, 8));
+            activeCell.view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        }
+        movesScroll.removeCallbacks(scrollToActive);
+        if (!fullscreenOn) movesScroll.post(scrollToActive);
+    }
+
+    private void scrollToActiveMove() {
+        int top = activeCell == null ? 0 : Math.max(0, activeCell.row.getTop() - dp(4));
+        if (!scrubbing && ValueAnimator.areAnimatorsEnabled()) movesScroll.smoothScrollTo(0, top);
+        else movesScroll.scrollTo(0, top);
     }
 
     private void updateArrows() {
         List<BoardArrow> list = new ArrayList<>();
         if (trialMode && cursor.trialDepth() > 0) {
-            List<int[]> moves = cursor.trialMoves();
-            int[] lastMove = moves.get(moves.size() - 1);
+            int[] lastMove = cursor.lastTrialMove();
             list.add(new BoardArrow(lastMove[0], lastMove[1], lastMove[2], lastMove[3],
                     null, COLOR_STEP_ARROW));
         } else {
@@ -534,7 +498,7 @@ public final class ReplayActivity extends AppCompatActivity {
         styleButton(trial, trialMode);
         undo.setEnabled(trialMode && cursor.trialDepth() > 0);
         undo.setAlpha(undo.isEnabled() ? 1f : 0.4f);
-        boolean analysisActive = analysisLoop != null && analysisLoop.active();
+        boolean analysisActive = analysisActive();
         analysis.setText(analysisActive ? "停止" : "AI分析");
         analysis.setContentDescription(analysisActive ? "停止 AI 分析" : "分析当前局面");
         styleButton(analysis, analysisActive);
@@ -545,6 +509,9 @@ public final class ReplayActivity extends AppCompatActivity {
     }
 
     private void styleButton(Button b, boolean active) {
+        // Scrubbing often updates the position without changing any button styling.
+        Boolean previous = buttonStyles.put(b, active);
+        if (previous != null && previous == active) return;
         int fill = active ? studio.accent : (studio.dark ? 0xff274439 : 0xffe2eee7);
         int color = active ? studio.onAccent : studio.jade;
         GradientDrawable shape = studio.shape(fill, 12);
@@ -569,7 +536,8 @@ public final class ReplayActivity extends AppCompatActivity {
             return;
         }
         if (!fromPlayback) stopPlayback();
-        stopAnalysisForPosition();
+        // onStartTrackingTouch already cancelled the search for this drag.
+        if (!scrubbing) stopAnalysisForPosition();
         int fr = 0, fc = 0, tr = 0, tc = 0;
         boolean moving = false;
         if (animate && Math.abs(target - old) == 1) {
@@ -609,6 +577,7 @@ public final class ReplayActivity extends AppCompatActivity {
     }
 
     private void stopPlayback() {
+        if (!playing) return;
         playing = false;
         ui.removeCallbacks(playTick);
         if (cursor != null) updateButtons();
@@ -656,8 +625,7 @@ public final class ReplayActivity extends AppCompatActivity {
 
     private void undoLastTrial() {
         if (!trialMode || cursor.trialDepth() == 0) return;
-        List<int[]> moves = cursor.trialMoves();
-        int[] lastMove = moves.get(moves.size() - 1);
+        int[] lastMove = cursor.lastTrialMove();
         stopAnalysisForPosition();
         if (cursor.undoTrial()) {
             selectedRow = selectedCol = -1;
@@ -721,6 +689,8 @@ public final class ReplayActivity extends AppCompatActivity {
         if (fullscreenOn == on) return;
         fullscreenOn = on;
         listSection.setVisibility(on ? View.GONE : View.VISIBLE);
+        movesScroll.removeCallbacks(scrollToActive);
+        if (!on) movesScroll.post(scrollToActive);
         int side = on ? 0 : dp(10);
         content.setPadding(side, content.getPaddingTop(), side, content.getPaddingBottom());
         Studio.hideSystemBars(this, on);
@@ -760,8 +730,12 @@ public final class ReplayActivity extends AppCompatActivity {
         }
     }
 
+    private boolean analysisActive() {
+        return pendingAnalysisAction != null || (analysisLoop != null && analysisLoop.active());
+    }
+
     private void onAnalysisButton() {
-        if (analysisLoop != null && analysisLoop.active()) {
+        if (analysisActive()) {
             stopPlayback();
             stopAnalysisForPosition();
             return;
@@ -776,7 +750,7 @@ public final class ReplayActivity extends AppCompatActivity {
 
     private void scheduleFollowAnalysis() {
         if (!followOn || playing || scrubbing || !foreground || cursor == null || !cursor.ok()) return;
-        if (analysisLoop != null && analysisLoop.active()) return;
+        if (analysisActive()) return;
         cancelScheduledAnalysis();
         scheduledAnalysis = this::runScheduledAnalysis;
         ui.postDelayed(scheduledAnalysis, 220);
@@ -796,8 +770,7 @@ public final class ReplayActivity extends AppCompatActivity {
     }
 
     private void beginAnalysis() {
-        if (!foreground || cursor == null || !cursor.ok()) return;
-        if (analysisLoop != null && analysisLoop.active()) return;
+        if (!foreground || scrubbing || cursor == null || !cursor.ok() || analysisActive()) return;
         final String atFen = cursor.fen();
         Runnable launch = () -> {
             if (!foreground || cursor == null || !cursor.ok() || !atFen.equals(cursor.fen())) return;
@@ -840,23 +813,22 @@ public final class ReplayActivity extends AppCompatActivity {
                     return;
                 }
                 engineLoading = false;
+                Runnable action = pendingAnalysisAction;
+                pendingAnalysisAction = null;
+                engine = bridge;
+                // Keep the prepared engine, but never launch or report a cancelled request.
+                if (action == null || !foreground) return;
                 if (failure != null) {
-                    pendingAnalysisAction = null;
                     analysisView.setText("AI分析：引擎数据准备失败：" + failure);
                     updateButtons();
                     return;
                 }
-                engine = bridge;
                 if (bridge == null || !bridge.isAvailable()) {
-                    pendingAnalysisAction = null;
                     analysisView.setText("AI分析：" + (bridge == null ? "引擎创建失败" : bridge.unavailableReason()));
                     updateButtons();
                     return;
                 }
-                Runnable action = pendingAnalysisAction;
-                pendingAnalysisAction = null;
-                if (action != null && foreground) action.run();
-                else updateButtons();
+                action.run();
             });
         });
     }
@@ -867,6 +839,7 @@ public final class ReplayActivity extends AppCompatActivity {
             game = new PracticeGame(atFen);
         } catch (RuntimeException bad) {
             analysisView.setText("AI分析：" + (bad.getMessage() == null ? "当前局面无法分析" : bad.getMessage()));
+            updateButtons();
             return;
         }
         final PracticeLoop[] holder = new PracticeLoop[1];
@@ -980,6 +953,7 @@ public final class ReplayActivity extends AppCompatActivity {
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putInt("replayIndex", cursor == null ? 0 : cursor.index());
+        if (trialMode) state.putByteArray("replayTrial", cursor.saveTrial());
         state.putInt("replaySpeed", speedMs);
         state.putBoolean("replayFollow", followOn);
         state.putBoolean("replayFullscreen", fullscreenOn);

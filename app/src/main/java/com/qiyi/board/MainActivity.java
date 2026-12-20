@@ -538,6 +538,7 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
     private void restoreState() {
         currentKind = SUPPORTED_KIND;
         String fen = store.xiangqiFen();
+        protectArchive = store.needsXiangqiArchiveProtection();
         boolean restored = false;
         if (!TextUtils.isEmpty(fen)) {
             try {
@@ -546,17 +547,18 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
                 xiangqi.clearHistory();
             } catch (Fen.FenFormatException e) {
                 protectArchive = true;
-                Studio.prompt(this).setTitle("棋盘存档异常")
-                        .setMessage("原局面和棋谱已保留，自动保存已暂停。可在设置中确认用当前局面替换。")
-                        .setPositiveButton("知道了", null).show();
-                xiangqi.setupInitialPosition();
-                xiangqi.clearHistory();
             }
-        } else {
+        }
+        if (!restored) {
             xiangqi.setupInitialPosition();
             xiangqi.clearHistory();
         }
         String saved = store.xiangqiNotation();
+        if (protectArchive) {
+            Studio.prompt(this).setTitle("棋盘存档异常")
+                    .setMessage("已保留原档，自动保存已暂停。请在「设置」的「棋谱与局面管理」中核对后再决定是否替换。")
+                    .setPositiveButton("知道了", null).show();
+        }
         if (restored && saved != null && !saved.isEmpty()) {
             for (String line : saved.split("\n")) {
                 if (!line.trim().isEmpty()) {
@@ -2086,6 +2088,12 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
 
         if (!editingEngine) {
         if (protectArchive) {
+            String original = store.xiangqiNotation();
+            if (!TextUtils.isEmpty(original)) {
+                Button copyOriginal = settingsButton("复制原存档棋谱");
+                copyOriginal.setOnClickListener(v -> copyRecordText(original));
+                container.addView(copyOriginal, fullWidth());
+            }
             Button replace = settingsButton("用当前局面替换异常存档");
             replace.setOnClickListener(v -> Studio.prompt(this)
                     .setTitle("确认替换原局面和棋谱？")
@@ -2500,10 +2508,22 @@ public class MainActivity extends AppCompatActivity implements BoardView.OnBoard
     }
 
     private void copyRecord() {
+        if (moveLog.isEmpty()) {
+            toast("还没有可复制的棋谱");
+            return;
+        }
+        copyRecordText(recordText());
+    }
+
+    private void copyRecordText(String text) {
         android.content.ClipboardManager clipboard =
                 (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("棋谱", recordText()));
-        toast("棋谱已复制");
+        try {
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("棋谱", text));
+            toast("棋谱已复制");
+        } catch (RuntimeException unavailable) {
+            toast("未能复制棋谱，请检查剪贴板或稍后重试");
+        }
     }
 
     private void confirmClearRecord() {

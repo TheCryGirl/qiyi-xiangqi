@@ -9,6 +9,32 @@ import static org.junit.Assert.*;
 
 /** Simulate the Android preferences boundary, not the application's key mapping. */
 public class SaveBoardTest {
+    @Test public void missingOrMalformedGameDataDoesNotLookLikeFirstLaunch() {
+        Map<String, Object> existing = new HashMap<>();
+        SharedPreferences prefs = (SharedPreferences) Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class[]{SharedPreferences.class}, (proxy, method, args) -> {
+            if (!method.getName().equals("getString")) throw new AssertionError(method);
+            return (String) existing.getOrDefault(args[0], args[1]);
+        });
+        SearchSettingsStore store = new SearchSettingsStore(prefs);
+        assertFalse(store.needsXiangqiArchiveProtection());
+        existing.put("xiangqi.notation", "炮二平五");
+        assertTrue(store.needsXiangqiArchiveProtection());
+        existing.put("xiangqi.fen", "");
+        assertTrue(store.needsXiangqiArchiveProtection());
+        existing.put("xiangqi.fen", 42);
+        assertNull(store.xiangqiFen());
+        assertTrue(store.needsXiangqiArchiveProtection());
+        assertEquals("炮二平五", store.xiangqiNotation());
+        existing.put("xiangqi.fen", com.qiyi.board.model.Fen.initialFen());
+        existing.put("xiangqi.notation", false);
+        assertTrue(store.needsXiangqiArchiveProtection());
+        existing.remove("xiangqi.notation");
+        assertFalse(store.needsXiangqiArchiveProtection());
+        existing.put("xiangqi.play_mode", 0);
+        assertTrue(store.needsXiangqiArchiveProtection());
+    }
+
     @Test public void writesOneSnapshotAndToleratesBadSettingTypes() {
         Map<String,Object> saved = new HashMap<>(), draft = new HashMap<>();
         int[] commits = {0};

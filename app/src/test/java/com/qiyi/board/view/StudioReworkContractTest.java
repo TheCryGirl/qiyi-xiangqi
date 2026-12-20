@@ -118,6 +118,17 @@ public class StudioReworkContractTest {
         assertTrue(back.contains("exitTrialMode()"));
     }
 
+    @Test public void 异常存档可单独复制且空棋谱不写剪贴板() throws IOException {
+        String main = main("app/src/main/java/com/qiyi/board/MainActivity.java");
+        assertTrue(main.contains("protectArchive = store.needsXiangqiArchiveProtection()"));
+        assertTrue(main.contains("if (protectArchive) return;"));
+        assertTrue(main.contains("copyRecordText(original)"));
+        String copy = region(main, "private void copyRecord()", "private void copyRecordText(");
+        assertTrue(copy.contains("if (moveLog.isEmpty())"));
+        assertTrue(copy.indexOf("return;") > copy.indexOf("moveLog.isEmpty()"));
+        assertTrue(copy.indexOf("return;") < copy.indexOf("copyRecordText(recordText())"));
+    }
+
     @Test public void 棋谱中心保留入口和旧版直接落盘() throws IOException {
         String main = main("app/src/main/java/com/qiyi/board/MainActivity.java");
         assertTrue(main.contains("findViewById(R.id.btn_notation).setOnClickListener(v -> showNotationCenter())"));
@@ -162,6 +173,29 @@ public class StudioReworkContractTest {
         assertTrue(exit.contains("showPosition(false"));
         assertFalse(replay.contains("moveLog"));
         assertFalse(replay.contains("xiangqi.moveLog"));
+    }
+
+    @Test public void 回放重建先恢复原谱进度再校验试走分支() throws IOException {
+        String replay = main("app/src/main/java/com/qiyi/board/ReplayActivity.java");
+        String open = region(replay, "int savedIndex =", "buildMoveList();");
+        assertTrue(open.contains("cursor.seek("));
+        assertTrue(open.indexOf("cursor.seek(") < open.indexOf("cursor.restoreTrial("));
+        assertTrue(open.contains("state.getByteArray(\"replayTrial\")"));
+        String save = region(replay, "protected void onSaveInstanceState(", "private boolean contains(");
+        assertTrue(save.contains("if (trialMode) state.putByteArray(\"replayTrial\", cursor.saveTrial())"));
+    }
+
+    @Test public void 回放引擎准备时也可停止且已取消请求不会启动() throws IOException {
+        String replay = main("app/src/main/java/com/qiyi/board/ReplayActivity.java");
+        String button = region(replay, "private boolean analysisActive()", "private void scheduleFollowAnalysis()");
+        assertTrue(button.contains("pendingAnalysisAction != null"));
+        assertTrue(button.contains("if (analysisActive())"));
+        assertTrue(button.contains("stopAnalysisForPosition()"));
+        String stop = region(replay, "private void stopAnalysisForPosition()", "private void releaseEngine()");
+        assertTrue(stop.contains("pendingAnalysisAction = null"));
+        String ready = region(replay, "private void prepareEngine()", "private void startAnalysisLoop(");
+        int cancelled = ready.indexOf("if (action == null || !foreground) return;");
+        assertTrue(cancelled >= 0 && cancelled < ready.indexOf("action.run()"));
     }
 
     @Test public void 棋盘位移动画可取消并尊重系统动画设置() throws IOException {

@@ -123,6 +123,18 @@ public final class SearchSettingsStore {
         return readString(KEY_NOTATION, "");
     }
 
+    /** 区分首次启动和损坏的字段。普通读取的回退值不能作为允许覆盖存档的依据。 */
+    public boolean needsXiangqiArchiveProtection() {
+        try {
+            String fen = prefs.getString(KEY_FEN, null);
+            String notation = prefs.getString(KEY_NOTATION, "");
+            prefs.getString(KEY_XIANGQI_PLAY_MODE, null);
+            return fen == null ? !notation.isEmpty() : fen.trim().isEmpty();
+        } catch (ClassCastException invalid) {
+            return true;
+        }
+    }
+
     public void saveXiangqiNotation(String notation) {
         prefs.edit().putString(KEY_NOTATION, notation == null ? "" : notation).apply();
     }

@@ -1,5 +1,6 @@
 package com.qiyi.board.model;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -48,6 +49,104 @@ public class ReplayCursorTest {
         assertEquals(Piece.Kind.RED, cursor.board().get(7, 4).kind());
         assertTrue(cursor.seek(3));
         assertEquals(Piece.Kind.RED, cursor.board().get(3, 4).kind());
+    }
+
+    @Test public void longRecordSeeksMatchSequentialReplayAndDoNotCreateUndoHistory() {
+        List<String> moves = new ArrayList<>();
+        for (int i = 0; i < 128; i++) {
+            moves.addAll(Arrays.asList("马二进三", "马8进7", "马三退二", "马7退8"));
+        }
+        moves.addAll(Arrays.asList("炮二平五", "（换边）", "炮五进四"));
+        XiangqiBoard sequence = new XiangqiBoard();
+        sequence.setupInitialPosition();
+        List<String> positions = new ArrayList<>();
+        positions.add(Fen.encode(sequence));
+        for (String move : moves) {
+            assertTrue(ChineseNotation.apply(sequence, move).ok);
+            positions.add(Fen.encode(sequence));
+        }
+        ReplayCursor cursor = ReplayCursor.openStandard(moves, true);
+        assertTrue(cursor.ok());
+        for (int i = moves.size(); i >= 0; i--) {
+            assertTrue(cursor.seek(i));
+            assertEquals(positions.get(i), cursor.fen());
+            assertFalse(cursor.board().canUndo());
+        }
+    }
+
+    @Test public void blackFirstAndSwapRowsReadInTheSameOrderAsTheRecord() {
+        ReplayCursor cursor = ReplayCursor.openStandard(Arrays.asList(
+                "（换边）", "马8进7", "炮二平五", "车9平8", "马二进三", "（换边）", "兵九进一"), true);
+        assertTrue(cursor.ok());
+        List<ReplayCursor.Row> rows = cursor.rows();
+        assertEquals(6, rows.size());
+        assertEquals(1, rows.get(0).swap.index);
+        assertNull(rows.get(1).red);
+        assertEquals(2, rows.get(1).black.index);
+        assertEquals(3, rows.get(2).red.index);
+        assertEquals(4, rows.get(2).black.index);
+        assertEquals(5, rows.get(3).red.index);
+        assertNull(rows.get(3).black);
+        assertEquals(6, rows.get(4).swap.index);
+        assertEquals(7, rows.get(5).red.index);
+    }
+
+    @Test public void blackToMoveSnapshotLeavesTheFirstRedCellBlank() {
+        XiangqiBoard current = new XiangqiBoard();
+        current.setupInitialPosition();
+        assertTrue(ChineseNotation.apply(current, "炮二平五").ok);
+        ReplayCursor cursor = ReplayCursor.openFrom(current, fourMoves().subList(1, 4), true);
+        List<ReplayCursor.Row> rows = cursor.rows();
+        assertEquals(2, rows.size());
+        assertNull(rows.get(0).red);
+        assertEquals("马8进7", rows.get(0).black.token);
+        assertEquals("马二进三", rows.get(1).red.token);
+        assertEquals("车9平8", rows.get(1).black.token);
+    }
+
+    @Test public void restoreTrialAllowsUndoingEachStepIncludingACapture() {
+        ReplayCursor first = ReplayCursor.openStandard(fourMoves(), false);
+        assertTrue(first.seek(1));
+        String recorded = first.fen();
+        assertTrue(first.tryMove(0, 7, 2, 6));
+        String afterFirst = first.fen();
+        assertTrue(first.tryMove(7, 4, 3, 4));
+        ReplayCursor restored = ReplayCursor.openStandard(fourMoves(), false);
+        assertTrue(restored.seek(first.index()));
+        assertTrue(restored.restoreTrial(first.saveTrial()));
+        assertEquals(2, restored.trialDepth());
+        assertEquals(first.fen(), restored.fen());
+        assertArrayEquals(new int[]{7, 4, 3, 4}, restored.lastTrialMove());
+        assertTrue(restored.undoTrial());
+        assertEquals(afterFirst, restored.fen());
+        assertTrue(restored.undoTrial());
+        assertEquals(recorded, restored.fen());
+        assertNull(restored.lastTrialMove());
+        assertFalse(restored.undoTrial());
+        assertFalse(restored.board().canUndo());
+        assertEquals(fourMoves(), restored.tokens());
+        assertTrue(restored.seek(2));
+        assertEquals(afterFirst, restored.fen());
+    }
+
+    @Test public void malformedTrialRestoresNoPartialMovesAndLeavesExistingTrialAlone() {
+        ReplayCursor cursor = ReplayCursor.openStandard(fourMoves(), false);
+        assertTrue(cursor.restoreTrial(new byte[0]));
+        assertFalse(cursor.restoreTrial(null));
+        assertFalse(cursor.restoreTrial(new byte[]{70}));
+        assertFalse(cursor.restoreTrial(new byte[]{70, 67, 90, 0}));
+        assertFalse(cursor.restoreTrial(new byte[]{70, 67, -1, 0}));
+        assertFalse(cursor.restoreTrial(new byte[]{70, 67, 81, 72}));
+        assertFalse(cursor.inTrial());
+        assertFalse(cursor.board().canUndo());
+        assertEquals(Fen.initialFen(), cursor.fen());
+        assertTrue(cursor.tryMove(7, 7, 7, 4));
+        String branch = cursor.fen();
+        assertFalse(cursor.restoreTrial(new byte[0]));
+        assertEquals(branch, cursor.fen());
+        assertFalse(cursor.seek(-1));
+        assertTrue(cursor.seek(cursor.index()));
+        assertEquals(Fen.initialFen(), cursor.fen());
     }
 
     @Test public void trialMoveIsIsolatedAndUndoRestoresTheCursor() {
